@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight, BarcodeIcon, InfoIcon, MapPin } from '@lucide/vue';
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { formatReviewerDateTime } from '~~/helpers/reviewer-dates';
 import { AccountRole, OrderStatus, PaymentTypeEnum, type OrderInterface, type ShippingCourierCreateOrderResponse } from '~~/types';
 import { toast } from '~/components/ui/toast';
@@ -31,7 +31,10 @@ const paymentStatuses = ref(paymentStatusOptions);
 const user = authStore.userDetails;
 const isAdmin = ref(user?.role !== AccountRole.Client);
 const bankTransferPayment = ref(props.order.paymentDetails?.type === PaymentTypeEnum.Bank || false);
-const awb = ref<string | null>(props.order.shippingDetails.statusTracking?.awb || null);
+const generatedAwb = ref<string | null>(null);
+const awb = computed(
+  () => generatedAwb.value || props.order.fulfillmentSummary?.trackingNumber || props.order.shippingDetails?.statusTracking?.awb || null,
+);
 
 const breakpoints = useBreakpoints(breakpointsTailwind);
 const smallerThanSm = breakpoints.smaller('sm'); // sm and larger
@@ -53,7 +56,7 @@ const generateAWB = async () => {
   }
 
   if (result.data) {
-    awb.value = result.data.awb;
+    generatedAwb.value = result.data.awb;
   }
 };
 

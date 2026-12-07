@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { PackageOpenIcon, TruckIcon, Undo2Icon } from '@lucide/vue';
+import { AlertTriangle, PackageOpenIcon, TruckIcon, Undo2Icon } from '@lucide/vue';
 import { computed, onMounted, watch } from 'vue';
+import { statusColors } from '~/components/admin-table/order/options';
 import { normalizeOrderConfirmationOrderId, useOrderConfirmation } from '~/composables/useOrderConfirmation';
+import { formatReviewerDateTime } from '~~/helpers/reviewer-dates';
+import { OrderStatus } from '~~/types';
 
 interface AdminConfirmationRouteProps {
   orderId?: string | string[];
@@ -29,11 +32,17 @@ const {
   showStockOrder,
   showBackOrder,
   resolvedOrderTypeValue,
+  fulfillmentSummary,
   getOrderTypeValueByOrder,
   loadOrderConfirmation,
   downloadDocument,
 } = useOrderConfirmation(normalizedOrderId);
 
+const currentOrder = computed(() => orderResponse.value.data?.order ?? null);
+const fulfillmentStatusColor = computed(() => {
+  const status = currentOrder.value?.status ?? OrderStatus.Pending;
+  return statusColors[status as keyof typeof statusColors] ?? 'bg-muted-foreground';
+});
 const paymentStatus = computed(() => orderResponse.value.data?.order?.paymentDetails?.status);
 const shippingMethodLabel = computed(() => shippingMethod.value?.service?.courierName);
 
@@ -59,6 +68,45 @@ onMounted(() => {
       :payment-status="paymentStatus"
       :on-download-document="downloadDocument"
     />
+    <section
+      v-if="fulfillmentSummary"
+      data-testid="admin-fulfillment-summary"
+      class="flex flex-col gap-3 rounded-lg border border-border bg-muted p-4 text-sm"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-4 md:gap-6">
+          <div class="flex items-center gap-2">
+            <span class="text-muted-foreground">Fulfillment:</span>
+            <OrderConfirmStatusDisplay :status-color="fulfillmentStatusColor" :status-text="fulfillmentSummary.state" />
+            <UiBadge variant="outline">v{{ fulfillmentSummary.version }}</UiBadge>
+          </div>
+          <div v-if="fulfillmentSummary.trackingProvider" class="flex items-center gap-2">
+            <span class="text-muted-foreground">Carrier:</span>
+            <span class="font-medium text-foreground">{{ fulfillmentSummary.trackingProvider }}</span>
+          </div>
+          <div v-if="fulfillmentSummary.trackingNumber" class="flex items-center gap-2">
+            <span class="text-muted-foreground">Tracking:</span>
+            <span class="font-medium text-foreground">{{ fulfillmentSummary.trackingNumber }}</span>
+          </div>
+          <div v-if="fulfillmentSummary.shipmentReference" class="flex items-center gap-2">
+            <span class="text-muted-foreground">Shipment Ref:</span>
+            <span class="font-medium text-foreground">{{ fulfillmentSummary.shipmentReference }}</span>
+          </div>
+        </div>
+        <div class="text-xs text-muted-foreground">Updated {{ formatReviewerDateTime(fulfillmentSummary.updatedAt) }}</div>
+      </div>
+      <div
+        v-if="fulfillmentSummary.needsAttention"
+        role="alert"
+        data-testid="admin-fulfillment-attention"
+        class="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground"
+      >
+        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+        <span>
+          Needs attention: a refund or post-dispatch exception was recorded while fulfillment remains {{ fulfillmentSummary.state }}.
+        </span>
+      </div>
+    </section>
     <OrderConfirmDetails
       v-if="paymentMethod"
       :customer-details="customerDetails"

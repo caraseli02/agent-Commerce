@@ -27,7 +27,12 @@
             <span class="block truncate text-xs text-muted-foreground">{{ customerName(order) }}</span>
           </span>
           <span class="flex shrink-0 items-center gap-4">
-            <DataTableStatusWithColor :status="order.status" :options="statusColors" class="max-sm:hidden" />
+            <DataTableStatusWithColor
+              :status="order.status"
+              :options="statusColors"
+              :needs-attention="order.fulfillmentSummary?.needsAttention ?? false"
+              class="max-sm:hidden"
+            />
             <span class="text-sm font-medium tabular-nums text-foreground">{{ orderTotalLei(order.total) }}</span>
           </span>
         </NuxtLink>
