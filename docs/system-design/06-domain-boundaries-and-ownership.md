@@ -351,6 +351,12 @@ type FulfillmentPlan = {
 - Stock adjustments are auditable.
 - Committing/releasing reservations changes inventory consistently.
 
+### Audit ledger scope (MVP — owner decision D5, #845)
+
+`inventory_movements` is an append-only ledger exclusively for operator stock adjustments (`kind` is `'receipt'` for positive deltas or `'correction'` for negative deltas), serialized with `checkout_inventory` and `checkout_reservations` and deduplicated by `idempotency_key`.
+
+- **Not logged in this MVP:** Reservation commits (`sale`) and reservation releases/expirations (`release`) mutate `checkout_inventory` counters directly and are **not** written to `inventory_movements`. No follow-up ledger expansion for sales or releases is part of this MVP.
+
 ---
 
 ## Orders

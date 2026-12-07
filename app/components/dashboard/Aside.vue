@@ -121,10 +121,8 @@ import CategoriesIcon from '@/assets/icons/dashboard/categories.svg';
 import CustomersIcon from '@/assets/icons/dashboard/customers.svg';
 import OrdersIcon from '@/assets/icons/dashboard/orders.svg';
 import StockIcon from '@/assets/icons/dashboard/stock.svg';
-import { fetchOperatorMe } from '~/composables/api/operator';
+import { useOperatorPermissions } from '~/composables/useOperatorPermissions';
 import { useAuthStore } from '~/store/authStore';
-import { readCustomerAccountClaims } from '~/utils/sessionToken';
-import type { OperatorPermission } from '~~/types/inventory';
 
 defineProps({
   isCollapsedOnDesktop: {
@@ -157,34 +155,7 @@ const baseNav: NavItem[] = [
   { label: 'Categories', to: '/dashboard/products/categories', icon: markRaw(CategoriesIcon) },
 ];
 
-const operatorPermissions = useState<OperatorPermission[]>('operator-permissions', () => []);
-const operatorPermissionsToken = useState<string | null>('operator-permissions-token', () => null);
-
-const syncOperatorPermissions = async (tokenValue?: string | null) => {
-  const normalized = tokenValue ? String(tokenValue) : null;
-  if (!readCustomerAccountClaims(normalized)) {
-    operatorPermissions.value = [];
-    operatorPermissionsToken.value = null;
-    return;
-  }
-
-  if (operatorPermissionsToken.value === normalized) {
-    return;
-  }
-
-  try {
-    const response = await fetchOperatorMe();
-    if (authStore.getToken() === normalized) {
-      operatorPermissions.value = response.data?.permissions ?? [];
-      operatorPermissionsToken.value = normalized;
-    }
-  } catch {
-    if (authStore.getToken() === normalized) {
-      operatorPermissions.value = [];
-      operatorPermissionsToken.value = normalized;
-    }
-  }
-};
+const { operatorPermissions, syncOperatorPermissions } = useOperatorPermissions();
 
 const nav = computed<NavItem[]>(() =>
   operatorPermissions.value.includes('inventory:read')

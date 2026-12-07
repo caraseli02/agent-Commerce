@@ -385,6 +385,13 @@
       "tests": ["orders"],
       "reason": "Inventory A1 (#844) rebased onto origin/main: adds operator composable, read-only /dashboard/operator/inventory page, and operator-gated dashboard sidebar/router guard on top of the server foundation. Select orders as the representative dashboard visual check.",
       "consumers": "app/composables/api/operator.ts and app/pages/dashboard/operator/inventory.vue render only on /dashboard/operator/inventory for signed customer-account tokens with an active operator_grants row; Aside.vue and router.global.ts leave anonymous, demo customer, and demo admin flows visually and behaviorally unchanged. Covered by tests/e2e/operator-inventory.spec.ts at desktop (1280x900) and mobile (390x844) plus tests/e2e/admin-smoke-path.spec.ts."
+    },
+    {
+      "fingerprint": "4237c8892ef0a48e8da57304422584bf2ec039de66c5f2070d1b3f71134a9854",
+      "impact": "targeted",
+      "tests": ["orders", "product"],
+      "reason": "Inventory A1 (#845): adds append-only 014_inventory_movements.sql, inventory.adjustStock, POST /api/operator/inventory/adjustments, useOperatorPermissions composable sharing Aside/inventory permission state, and InventoryAdjustmentForm on /dashboard/operator/inventory.",
+      "consumers": "InventoryAdjustmentForm.vue and adjustments.post.ts render and accept requests only for authenticated customer-account sessions granted inventory:write; useOperatorPermissions deduplicates /api/operator/me across Aside.vue and inventory.vue while keeping anonymous, demo customer, and demo admin visuals unchanged (orders check covers Aside.vue dashboard shell); inventory.adjustStock preserves bootstrap balances unless explicitly adjusted and refreshes buyer PDP stock availability cleanly (product check + operator-inventory-adjustments.spec.ts cover desktop 1280x900 and mobile 390x844)."
     }
   ]
 }

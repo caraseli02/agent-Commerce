@@ -50,6 +50,8 @@ export default defineConfig({
           NUXT_PUBLIC_BASE_URL_API: '/api',
           // Synthetic public key: Payment Element specs intercept Stripe.js; provider gates remain off.
           NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: process.env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || 'pk_test_browser_contract_only',
+          // Test-only secret: local E2E runs start a built Nitro server against an isolated test schema.
+          AUTH_SESSION_SECRET: process.env.AUTH_SESSION_SECRET || 'agent-commerce-playwright-test-session-secret-only',
         },
       }),
 });

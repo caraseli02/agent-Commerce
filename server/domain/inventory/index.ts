@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mockProducts } from '~~/server/utils/mockProducts';
-import { isInventoryQuantity, resolveInventoryProduct } from './identity.mjs';
+import { isInventoryQuantity, MAX_INVENTORY_QUANTITY, resolveInventoryProduct } from './identity.mjs';
 import { getCheckoutDatabase, withCheckoutTransaction } from '~~/server/infrastructure/checkout-database';
+import type { InventoryMovement, InventoryMovementKind, ProductAvailability, ProductStockLevel } from '~~/types/inventory';
 
 export type ReservationItem = Readonly<{
   productId: string;
@@ -162,14 +163,38 @@ const availableQuantity = async (row: InventoryRow | undefined) => {
   return Math.max(0, Number(row.on_hand || 0) - held);
 };
 
-export type ProductAvailability =
-  Readonly<{ productId: string; state: 'available'; available: number }> | Readonly<{ productId: string; state: 'unavailable' }>;
+export type { InventoryMovement, InventoryMovementKind, ProductAvailability, ProductStockLevel };
+
+export { MAX_INVENTORY_QUANTITY };
 
 export const MAX_AVAILABILITY_BATCH = 50;
+export const INVENTORY_MOVEMENT_REASON_MIN = 3;
+export const INVENTORY_MOVEMENT_REASON_MAX = 200;
+export const INVENTORY_IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,127}$/;
 
-export type ProductStockLevel =
-  | Readonly<{ productId: string; state: 'tracked'; onHand: number; effectiveHeld: number; available: number }>
-  | Readonly<{ productId: string; state: 'untracked' }>;
+export const isCanonicalInventoryProductId = (productId: unknown): productId is string =>
+  typeof productId === 'string' && resolveInventoryProduct(productId)?._id === productId;
+
+export type AdjustStockInput = Readonly<{
+  productId: string;
+  delta: number;
+  reason: string;
+  idempotencyKey: string;
+  actorId: string;
+}>;
+
+export type AdjustStockResult =
+  | { kind: 'applied'; movement: InventoryMovement; stock: ProductStockLevel }
+  | { kind: 'replayed'; movement: InventoryMovement; stock: ProductStockLevel }
+  | { kind: 'conflict' }
+  | { kind: 'rejected'; code: 'below_zero' | 'below_held' | 'overflow'; onHand: number; effectiveHeld: number; requestedDelta: number };
+
+export class InventoryAdjustmentValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InventoryAdjustmentValidationError';
+  }
+}
 
 type StockBalance = Readonly<{ onHand: number; effectiveHeld: number; available: number }>;
 
@@ -450,6 +475,235 @@ const recoverPaidReservation = async (input: {
   return { kind: backordered ? 'backordered' : 'allocated', reservation: { ...reserved.reservation, status: 'committed' } };
 };
 
+type MovementRow = {
+  id: string;
+  product_id: string;
+  kind: InventoryMovementKind;
+  delta: number;
+  reason: string;
+  actor_id: string;
+  idempotency_key: string;
+  request_fingerprint: string;
+  on_hand_before: number;
+  on_hand_after: number;
+  created_at: Date | string;
+};
+
+const toPublicMovement = (row: MovementRow): InventoryMovement => ({
+  id: row.id,
+  productId: row.product_id,
+  kind: row.kind,
+  delta: Number(row.delta),
+  reason: row.reason,
+  actorId: row.actor_id,
+  idempotencyKey: row.idempotency_key,
+  onHandBefore: Number(row.on_hand_before),
+  onHandAfter: Number(row.on_hand_after),
+  createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString(),
+});
+
+const validateAdjustmentInput = (input: AdjustStockInput) => {
+  if (!isCanonicalInventoryProductId(input?.productId)) {
+    throw new InventoryAdjustmentValidationError('Adjustment requires a canonical known product ID.');
+  }
+  if (typeof input.delta !== 'number' || !Number.isSafeInteger(input.delta) || input.delta === 0) {
+    throw new InventoryAdjustmentValidationError('Adjustment delta must be a nonzero safe integer.');
+  }
+  if (Math.abs(input.delta) > MAX_INVENTORY_QUANTITY) {
+    throw new InventoryAdjustmentValidationError(`Adjustment delta must stay within ±${MAX_INVENTORY_QUANTITY}.`);
+  }
+  if (typeof input.reason !== 'string') {
+    throw new InventoryAdjustmentValidationError('Adjustment reason is required.');
+  }
+  const reason = input.reason.trim();
+  if (reason.length < INVENTORY_MOVEMENT_REASON_MIN || reason.length > INVENTORY_MOVEMENT_REASON_MAX || !/[\p{L}\p{N}]/u.test(reason)) {
+    throw new InventoryAdjustmentValidationError(
+      `Adjustment reason must be ${INVENTORY_MOVEMENT_REASON_MIN} to ${INVENTORY_MOVEMENT_REASON_MAX} characters with meaningful text.`,
+    );
+  }
+  if (typeof input.idempotencyKey !== 'string' || !INVENTORY_IDEMPOTENCY_KEY_PATTERN.test(input.idempotencyKey)) {
+    throw new InventoryAdjustmentValidationError('Adjustment requires a valid idempotency key.');
+  }
+  if (typeof input.actorId !== 'string') {
+    throw new InventoryAdjustmentValidationError('Adjustment requires an authenticated actor identity.');
+  }
+  const actorId = input.actorId.trim();
+  if (actorId.length < 1 || actorId.length > 120) {
+    throw new InventoryAdjustmentValidationError('Adjustment requires a valid actor identity.');
+  }
+
+  return {
+    productId: input.productId,
+    delta: input.delta,
+    kind: (input.delta > 0 ? 'receipt' : 'correction') as InventoryMovementKind,
+    reason,
+    idempotencyKey: input.idempotencyKey,
+    actorId,
+  };
+};
+
+const buildAdjustmentFingerprint = (input: ReturnType<typeof validateAdjustmentInput>) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify({
+        actorId: input.actorId,
+        productId: input.productId,
+        delta: input.delta,
+        reason: input.reason,
+      }),
+    )
+    .digest('hex');
+
+const readMovementByIdempotencyKey = async (idempotencyKey: string) => {
+  const database = await getCheckoutDatabase();
+  const rows = await database.query<MovementRow>(
+    `SELECT id, product_id, kind, delta, reason, actor_id, idempotency_key,
+            request_fingerprint, on_hand_before, on_hand_after, created_at
+       FROM inventory_movements
+      WHERE idempotency_key = $1`,
+    [idempotencyKey],
+  );
+  return rows[0] || null;
+};
+
+const runAdjustStock = async (validated: ReturnType<typeof validateAdjustmentInput>, fingerprint: string): Promise<AdjustStockResult> => {
+  const existing = await readMovementByIdempotencyKey(validated.idempotencyKey);
+  if (existing) {
+    if (existing.request_fingerprint !== fingerprint) {
+      return { kind: 'conflict' };
+    }
+    const [stock] = await readStockLevels([existing.product_id]);
+    return {
+      kind: 'replayed',
+      movement: toPublicMovement(existing),
+      stock: stock ?? { productId: existing.product_id, state: 'untracked' },
+    };
+  }
+
+  const database = await getCheckoutDatabase();
+  let row = await readInventoryRow(validated.productId);
+  if (!row) {
+    if (validated.delta < 0) {
+      return {
+        kind: 'rejected',
+        code: 'below_zero',
+        onHand: 0,
+        effectiveHeld: 0,
+        requestedDelta: validated.delta,
+      };
+    }
+
+    // Track a previously untracked canonical product inside this transaction; DO UPDATE forces
+    // a 40001 serialization retry if a concurrent first-time receipt inserted it first.
+    await database.execute(
+      `INSERT INTO checkout_inventory (product_id, on_hand, reserved)
+       VALUES ($1, 0, 0)
+       ON CONFLICT (product_id) DO UPDATE SET on_hand = checkout_inventory.on_hand`,
+      [validated.productId],
+    );
+    row = await readInventoryRow(validated.productId);
+    if (!row) {
+      throw new Error(`Inventory reconciliation required for missing counter ${validated.productId}.`);
+    }
+  }
+
+  // Reuse #844's snapshot calculation after acquiring the FOR UPDATE row lock so unexpired
+  // holds are honored without double-subtracting expired active reservations.
+  const [level] = await readStockLevels([validated.productId]);
+  if (!level || level.state !== 'tracked') {
+    throw new Error(`Inventory reconciliation required for invalid balance state on ${validated.productId}.`);
+  }
+
+  const onHandBefore = level.onHand;
+  const effectiveHeld = level.effectiveHeld;
+  const onHandAfter = onHandBefore + validated.delta;
+
+  if (onHandAfter > MAX_INVENTORY_QUANTITY) {
+    return { kind: 'rejected', code: 'overflow', onHand: onHandBefore, effectiveHeld, requestedDelta: validated.delta };
+  }
+  if (onHandAfter < 0) {
+    return { kind: 'rejected', code: 'below_zero', onHand: onHandBefore, effectiveHeld, requestedDelta: validated.delta };
+  }
+  if (validated.delta < 0 && onHandAfter < effectiveHeld) {
+    return { kind: 'rejected', code: 'below_held', onHand: onHandBefore, effectiveHeld, requestedDelta: validated.delta };
+  }
+
+  const updated = await database.execute(
+    `UPDATE checkout_inventory
+        SET on_hand = $1
+      WHERE product_id = $2
+        AND on_hand = $3
+        AND on_hand::bigint + $4 = $1`,
+    [onHandAfter, validated.productId, onHandBefore, validated.delta],
+  );
+  if (updated !== 1) {
+    throw new Error(`Inventory reconciliation required for counter update on ${validated.productId}.`);
+  }
+
+  const inserted = await database.query<MovementRow>(
+    `INSERT INTO inventory_movements (
+       id, product_id, kind, delta, reason, actor_id, idempotency_key,
+       request_fingerprint, on_hand_before, on_hand_after
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     RETURNING id, product_id, kind, delta, reason, actor_id, idempotency_key,
+               request_fingerprint, on_hand_before, on_hand_after, created_at`,
+    [
+      `mov-${randomUUID()}`,
+      validated.productId,
+      validated.kind,
+      validated.delta,
+      validated.reason,
+      validated.actorId,
+      validated.idempotencyKey,
+      fingerprint,
+      onHandBefore,
+      onHandAfter,
+    ],
+  );
+  const movementRow = inserted[0];
+  if (!movementRow) {
+    throw new Error(`Inventory movement could not be persisted for ${validated.productId}.`);
+  }
+
+  return {
+    kind: 'applied',
+    movement: toPublicMovement(movementRow),
+    stock: {
+      productId: validated.productId,
+      state: 'tracked',
+      onHand: onHandAfter,
+      effectiveHeld,
+      available: Math.max(0, onHandAfter - effectiveHeld),
+    },
+  };
+};
+
+const isIdempotencyKeyConflict = (error: unknown) => {
+  const pgError = error as { code?: unknown; constraint?: unknown };
+  return pgError?.code === '23505' && pgError?.constraint === 'inventory_movements_idempotency_key_key';
+};
+
+const adjustStock = async (input: AdjustStockInput): Promise<AdjustStockResult> => {
+  const validated = validateAdjustmentInput(input);
+  const fingerprint = buildAdjustmentFingerprint(validated);
+
+  // If concurrent identical-key writers slip past the initial lookup on an untracked product,
+  // rollback and retry once more with a fresh snapshot so the winning movement replays cleanly.
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      return await withCheckoutTransaction(() => runAdjustStock(validated, fingerprint));
+    } catch (error) {
+      if (attempt < 5 && isIdempotencyKeyConflict(error)) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw new Error('Inventory adjustment idempotency retry limit exceeded.');
+};
+
 export const inventory = {
   reserve: (input: Parameters<typeof reserve>[0]) => withCheckoutTransaction(() => reserve(input)),
   reestablishReservation: (reservationId: string, expiresAt: Date) =>
@@ -459,6 +713,7 @@ export const inventory = {
   release: (reservationId: string) => withCheckoutTransaction(() => release(reservationId)),
   recoverPaidReservation: (input: Parameters<typeof recoverPaidReservation>[0]) =>
     withCheckoutTransaction(() => recoverPaidReservation(input)),
+  adjustStock,
   readAvailability,
   readStockLevels,
   findReservedDrift,
