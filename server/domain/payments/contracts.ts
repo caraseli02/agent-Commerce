@@ -1,3 +1,5 @@
+export { supportedCurrencies, parseCurrency, parseNormalizedCurrency, type Currency } from '~~/types/order/currency';
+
 // Payments owns the local financial fact. Refund is a separate fact, never a Payment status.
 export const paymentStatuses = ['PENDING', 'PROCESSING', 'PAID', 'CANCELED'] as const;
 export type PaymentStatus = (typeof paymentStatuses)[number];

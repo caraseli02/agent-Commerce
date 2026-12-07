@@ -4,13 +4,13 @@ import ts from 'typescript';
 import { NodeTypes, parse } from '@vue/compiler-dom';
 import { parse as parseSfc } from 'vue/compiler-sfc';
 import { describe, expect, it } from 'vitest';
-import { paymentStatuses } from '~~/server/domain/payments/contracts';
+import { paymentStatuses, supportedCurrencies } from '~~/server/domain/payments/contracts';
 import { checkoutWorkflowStatuses, paidRecoveryDecisions } from '~~/server/application/checkout/contracts';
 import { PlaceOrderError } from '~~/server/application/checkout/place-order';
 import { checkoutErrorData, checkoutErrorResponse } from '~~/types/order/checkout-error';
 
 // Syntax analysis guards production declarations, not SQL predicates, diagnostics, or fixtures.
-const groups: readonly (readonly string[])[] = [paymentStatuses, checkoutWorkflowStatuses, paidRecoveryDecisions];
+const groups: readonly (readonly string[])[] = [paymentStatuses, checkoutWorkflowStatuses, paidRecoveryDecisions, supportedCurrencies];
 const containsBroadString = (type: ts.TypeNode | undefined): boolean =>
   Boolean(type && (type.kind === ts.SyntaxKind.StringKeyword || (ts.isUnionTypeNode(type) && type.types.some(containsBroadString))));
 const violations = (file: string, text: string): string[] => {
@@ -176,12 +176,14 @@ describe('Payment contract ownership regression gate', () => {
     expect(violations('server/domain/payments/duplicate.ts', 'type PaymentRow = { status: string };')).not.toEqual([]);
     expect(violations('server/application/checkout/nested/contracts.ts', "type Duplicate = 'ALLOCATE' | 'REFUND';")).not.toEqual([]);
     expect(violations('server/domain/payments/duplicate.ts', "let status: 'PENDING' | 'PAID';")).not.toEqual([]);
+    expect(violations('server/domain/payments/duplicate.ts', "type DuplicateCurrency = 'RON' | 'EUR';")).not.toEqual([]);
+    expect(violations('server/application/checkout/duplicate.ts', "let currency: 'RON' | 'EUR';")).not.toEqual([]);
   });
   it('allows SQL/discriminants, owner imports, and provider-owned status', () => {
     expect(
       violations(
         'server/domain/payments/consumer.ts',
-        `import type { PaymentStatus } from './contracts'; type PaymentRow = { status: PaymentStatus }; type StripePaymentIntent = { status: string }; const sql = "status IN ('PENDING','PAID')"; type Result = {kind:'prepared'|'existing'};`,
+        `import type { Currency, PaymentStatus } from './contracts'; type PaymentRow = { status: PaymentStatus; currency: Currency | null }; type StripePaymentIntent = { status: string }; const sql = "status IN ('PENDING','PAID')"; type Result = {kind:'prepared'|'existing'};`,
       ),
     ).toEqual([]);
   });

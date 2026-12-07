@@ -47,6 +47,7 @@ export const withRefundCompensation = async <T>(
       payment?.status !== 'PAID' ||
       payment.orderId !== input.orderId ||
       payment.amountMinor !== order.grandTotalMinor ||
+      !order.currency ||
       payment.currency !== order.currency ||
       !(await orders.isPaidCompensationHeld(input))
     )

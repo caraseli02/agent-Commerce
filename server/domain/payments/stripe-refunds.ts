@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { assertOutsideCheckoutTransaction, getCheckoutDatabase, withCheckoutTransaction } from '~~/server/infrastructure/checkout-database';
-import { parsePersistedPaymentStatus, refundStatuses, refundReasons, type RefundStatus, type RefundReason } from './contracts';
+import {
+  parseCurrency,
+  parseNormalizedCurrency,
+  parsePersistedPaymentStatus,
+  refundStatuses,
+  refundReasons,
+  type Currency,
+  type RefundStatus,
+  type RefundReason,
+} from './contracts';
 export type { RefundStatus, RefundReason } from './contracts';
 
 export type RefundResult =
@@ -26,7 +35,7 @@ type PaymentRow = {
   order_id: string;
   status: unknown;
   amount_minor: number;
-  currency: string;
+  currency: unknown;
   stripe_payment_intent_id: string | null;
 };
 export type RefundPreparation = Readonly<{
@@ -35,14 +44,14 @@ export type RefundPreparation = Readonly<{
   orderId: string;
   status: RefundStatus;
   amountMinor: number;
-  currency: string;
+  currency: Currency;
 }>;
 type RefundRow = {
   id: string;
   payment_id: string;
   stripe_payment_intent_id: string;
   amount_minor: number;
-  currency: string;
+  currency: unknown;
   reason: RefundReason;
   status: RefundStatus;
   stripe_refund_id: string | null;
@@ -55,29 +64,38 @@ const outcome = (refund: RefundRow): RefundResult => ({
   kind: refund.status === 'SUCCEEDED' ? 'succeeded' : refund.status === 'FAILED' ? 'failed' : 'pending',
   refundId: refund.id,
 });
-const matches = (refund: RefundRow, payment: PaymentRow) =>
-  refund.payment_id === payment.id &&
-  refund.stripe_payment_intent_id === payment.stripe_payment_intent_id &&
-  Number.isSafeInteger(Number(refund.amount_minor)) &&
-  Number(refund.amount_minor) > 0 &&
-  Number(refund.amount_minor) === Number(payment.amount_minor) &&
-  refund.currency === 'RON' &&
-  payment.currency === refund.currency &&
-  (refund.status === 'PENDING' || Boolean(refund.stripe_refund_id?.startsWith('re_'))) &&
-  refundStatuses.includes(refund.status) &&
-  refundReasons.includes(refund.reason);
-const providerMatches = (value: StripeRefund, prepared: Prepared) =>
-  Boolean(value) &&
-  typeof value.id === 'string' &&
-  value.id.startsWith('re_') &&
-  value.id.length > 3 &&
-  value.paymentIntentId === prepared.refund.stripe_payment_intent_id &&
-  Number.isSafeInteger(value.amountMinor) &&
-  value.amountMinor === Number(prepared.refund.amount_minor) &&
-  (value.currency === 'ron' || value.currency === 'RON') &&
-  value.metadata?.refundId === prepared.refund.id &&
-  value.metadata?.paymentId === prepared.refund.payment_id &&
-  value.metadata?.orderId === prepared.orderId;
+const matches = (refund: RefundRow, payment: PaymentRow) => {
+  const refundCurrency = parseCurrency(refund.currency);
+  return (
+    refund.payment_id === payment.id &&
+    refund.stripe_payment_intent_id === payment.stripe_payment_intent_id &&
+    Number.isSafeInteger(Number(refund.amount_minor)) &&
+    Number(refund.amount_minor) > 0 &&
+    Number(refund.amount_minor) === Number(payment.amount_minor) &&
+    refundCurrency !== null &&
+    parseCurrency(payment.currency) === refundCurrency &&
+    (refund.status === 'PENDING' || Boolean(refund.stripe_refund_id?.startsWith('re_'))) &&
+    refundStatuses.includes(refund.status) &&
+    refundReasons.includes(refund.reason)
+  );
+};
+const providerMatches = (value: StripeRefund, prepared: Prepared) => {
+  const expectedCurrency = parseCurrency(prepared.refund.currency);
+  return (
+    Boolean(value) &&
+    typeof value.id === 'string' &&
+    value.id.startsWith('re_') &&
+    value.id.length > 3 &&
+    value.paymentIntentId === prepared.refund.stripe_payment_intent_id &&
+    Number.isSafeInteger(value.amountMinor) &&
+    value.amountMinor === Number(prepared.refund.amount_minor) &&
+    expectedCurrency !== null &&
+    parseNormalizedCurrency(value.currency) === expectedCurrency &&
+    value.metadata?.refundId === prepared.refund.id &&
+    value.metadata?.paymentId === prepared.refund.payment_id &&
+    value.metadata?.orderId === prepared.orderId
+  );
+};
 const readPayment = async (paymentId: string, lock = false) => {
   const db = await getCheckoutDatabase();
   const [row] = await db.query<PaymentRow>(`SELECT * FROM checkout_payments WHERE id=$1${lock ? ' FOR UPDATE' : ''}`, [paymentId]);
@@ -93,14 +111,15 @@ const readRefund = async (paymentId: string, lock = false) => {
 export const getRefundPreparationForUpdate = async (paymentId: string): Promise<RefundPreparation | null> => {
   const payment = await readPayment(paymentId, true);
   const refund = await readRefund(paymentId, true);
-  if (!payment || !refund || parsePersistedPaymentStatus(payment.status) !== 'PAID' || !matches(refund, payment)) return null;
+  const currency = refund ? parseCurrency(refund.currency) : null;
+  if (!payment || !refund || !currency || parsePersistedPaymentStatus(payment.status) !== 'PAID' || !matches(refund, payment)) return null;
   return {
     refundId: refund.id,
     paymentId,
     orderId: payment.order_id,
     status: refund.status,
     amountMinor: Number(refund.amount_minor),
-    currency: refund.currency,
+    currency,
   };
 };
 
@@ -161,12 +180,13 @@ export const createStripeRefundAdapter = (options: {
     const identity = { paymentId: input.paymentId, orderId: routingPayment.order_id };
     const prepareRefund = async (allowCreate: boolean): Promise<Prepared | null> => {
       const payment = await readPayment(input.paymentId, true);
+      const paymentCurrency = payment ? parseCurrency(payment.currency) : null;
       if (
         !payment ||
         payment.order_id !== identity.orderId ||
         parsePersistedPaymentStatus(payment.status) !== 'PAID' ||
         !payment.stripe_payment_intent_id?.startsWith('pi_') ||
-        payment.currency !== 'RON' ||
+        !paymentCurrency ||
         !Number.isSafeInteger(Number(payment.amount_minor)) ||
         Number(payment.amount_minor) <= 0
       )
@@ -184,7 +204,7 @@ export const createStripeRefundAdapter = (options: {
             payment.id,
             payment.stripe_payment_intent_id,
             Number(payment.amount_minor),
-            payment.currency,
+            paymentCurrency,
             input.reason,
             timestamp,
           ],

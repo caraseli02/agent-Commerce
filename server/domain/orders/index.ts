@@ -4,6 +4,9 @@ import { buildRuntimeOrder } from '~~/server/utils/mockRuntimeOrders';
 import { getDemoOrders } from '~~/server/utils/mockDashboardDemo';
 import { getCheckoutDatabase } from '~~/server/infrastructure/checkout-database';
 import type { ReservationItem } from '~~/server/domain/inventory';
+import { parseCurrency, type Currency } from '~~/types/order/currency';
+
+export type { Currency } from '~~/types/order/currency';
 
 export type PendingOrderItem = Readonly<{
   productId: string;
@@ -20,7 +23,7 @@ export type PendingOrderItem = Readonly<{
 }>;
 
 export type PendingOrderMoney = Readonly<{
-  currency: 'RON';
+  currency: Currency;
   merchandiseTotalMinor: number;
   discountTotalMinor: number;
   shippingTotalMinor: number;
@@ -66,7 +69,7 @@ type OrderRow = {
   created_at: string;
   updated_at: string;
   grand_total_minor: number;
-  currency: 'RON';
+  currency: unknown;
 };
 
 const fingerprintOrder = (input: CreatePendingOrderInput) =>
@@ -300,7 +303,7 @@ const settlePaidCompensation = async (input: { orderId: string; paymentId: strin
 export type OrderPaymentPreparation = Readonly<{
   orderId: string;
   grandTotalMinor: number;
-  currency: 'RON';
+  currency: Currency;
   paidByPaymentId: string | null;
 }>;
 
@@ -308,8 +311,9 @@ const getPaymentPreparation = async (orderId: string): Promise<OrderPaymentPrepa
   const database = await getCheckoutDatabase();
   const rows = await database.query<OrderRow>('SELECT * FROM checkout_orders WHERE id = $1', [orderId]);
   const row = rows[0];
-  return row
-    ? { orderId: row.id, grandTotalMinor: Number(row.grand_total_minor), currency: row.currency, paidByPaymentId: row.paid_by_payment_id }
+  const currency = row ? parseCurrency(row.currency) : null;
+  return row && currency
+    ? { orderId: row.id, grandTotalMinor: Number(row.grand_total_minor), currency, paidByPaymentId: row.paid_by_payment_id }
     : null;
 };
 
@@ -395,7 +399,7 @@ const getCheckoutStatePreparation = async (orderId: string) => {
     cartId: row.source_cart_id,
     cartRevision: Number(row.source_cart_revision),
     grandTotalMinor: Number(row.grand_total_minor),
-    currency: row.currency,
+    currency: parseCurrency(row.currency),
     paidByPaymentId: row.paid_by_payment_id,
     unpaidPending: status === OrderStatus.Pending && paymentStatus === PaymentStatusEnum.Pending,
     paidHeld: status === OrderStatus.OnHold && paymentStatus === PaymentStatusEnum.Paid,

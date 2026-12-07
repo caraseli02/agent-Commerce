@@ -1,3 +1,5 @@
+import type { Currency } from '~~/types/order/currency';
+
 interface Price {
   total: number;
   noVat: number;
@@ -23,7 +25,7 @@ export interface ShippingOrderPricingResponse {
     quoteFingerprint: string;
   };
   quote?: {
-    currency: 'RON';
+    currency: Currency;
     merchandiseTotal: number;
     discountTotal: number;
     shippingTotal: number;

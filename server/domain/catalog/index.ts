@@ -2,11 +2,12 @@ import { resolveAppliedDiscountPercent, resolveCustomerUnitPrice, resolveTierUni
 import { mockProducts } from '~~/server/utils/mockProducts';
 import type { UserInterface } from '~~/types/auth/user-interface';
 import type { ShippingOrderPricingOption } from '~~/types/order-summary/shipping-services';
+import type { Currency } from '~~/types/order/currency';
 import { DEFAULT_ORDER_VAT_RATE, resolveSmallOrderCharge, type SmallOrderChargeTier } from '~~/helpers/order-money';
 
 export type CatalogMoney = Readonly<{
   minor: number;
-  currency: 'RON';
+  currency: Currency;
 }>;
 
 export type CatalogQuoteLine = Readonly<{
@@ -22,7 +23,7 @@ export type CatalogQuoteLine = Readonly<{
 }>;
 
 export type CatalogQuote = Readonly<{
-  currency: 'RON';
+  currency: Currency;
   quotedAt: Date;
   lines: readonly CatalogQuoteLine[];
   merchandiseTotal: CatalogMoney;

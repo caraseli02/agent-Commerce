@@ -47,8 +47,8 @@ export const readOrderPaymentSnapshot = async (input: { ownerId: string; orderId
       order.cartId !== claim.cart_id ||
       order.cartRevision !== Number(claim.cart_revision) ||
       payment.amountMinor !== order.grandTotalMinor ||
+      !order.currency ||
       payment.currency !== order.currency ||
-      order.currency !== 'RON' ||
       (order.paidByPaymentId !== null && order.paidByPaymentId !== claim.payment_id)
     )
       return stateObservation({ kind: 'recovery-required' });
