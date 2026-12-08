@@ -18,6 +18,7 @@
         :item="item"
         :quote-line="quoteLine"
         :currency="currency"
+        :vat-rate="vatRate"
         :short-stock="shortStock as boolean"
         :stock-item="stockItem"
         class="item"
@@ -38,6 +39,7 @@ const props = defineProps<{
   item: CartProductsInterface;
   quoteLine?: OrderSummaryQuoteLine;
   currency?: Currency;
+  vatRate?: number;
   stockItem: boolean;
 }>();
 

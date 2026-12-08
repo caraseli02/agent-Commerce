@@ -75,7 +75,9 @@
           <UiButton variant="ghost" size="icon" class="ml-2" aria-label="Tax information">
             <InformationIcon />
           </UiButton>
-          <span class="text-foreground text-sm font-normal leading-6 ml-6">(VAT {{ vatPercent }}%)</span>
+          <span class="text-foreground text-sm font-normal leading-6 ml-6"
+            >(VAT {{ vatPercent }}%{{ quote?.pricesIncludeVat ? ' incl.' : '' }})</span
+          >
         </div>
         <span v-if="isSummaryReady" class="whitespace-nowrap text-foreground text-sm font-medium leading-6">{{
           formatMoney(calculatedVAT, money?.currency)

@@ -34,7 +34,7 @@ describe('order table cell values', () => {
     expect(orderTotalLei(1499.99)).toBe('1499.99\u00a0Lei');
     expect(orderTotalMoney(1499.99, 'RON')).toBe('1499.99\u00a0Lei');
     expect(orderTotalMoney(84.9, 'EUR')).toBe('€84.90');
-    expect(orderTotalMoney(84.9, undefined)).toBe('84.90\u00a0Lei');
+    expect(orderTotalMoney(84.9, undefined)).toBe('€84.90');
     expect(orderTotalMoney(undefined, 'EUR')).toBe('N/A');
     expect(orderTotalMoney(Number.NaN, 'EUR')).toBe('N/A');
     expect(orderTotalLei(undefined)).toBe('N/A');

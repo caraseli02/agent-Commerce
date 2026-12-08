@@ -13,6 +13,46 @@ import { payments as defaultPayments, type PaymentPreparation } from '~~/server/
 import { assertOutsideCheckoutTransaction, getCheckoutDatabase, withCheckoutTransaction } from '~~/server/infrastructure/checkout-database';
 import { stripePaymentsEnabled } from './stripe-payment';
 import { createCheckoutReviewFingerprint } from './review-fingerprint';
+import { parseCurrency, parseNormalizedCurrency } from '~~/types/order/currency';
+
+type QuoteForValidation = {
+  currency: unknown;
+  merchandiseTotal: { minor: number; currency: unknown };
+  discountTotal: { minor: number; currency: unknown };
+  shippingTotal: { minor: number; currency: unknown };
+  shippingVatTotal?: { minor: number; currency: unknown };
+  merchandiseVatTotal?: { minor: number; currency: unknown };
+  smallOrderCharge: { minor: number; currency: unknown };
+  vatTotal: { minor: number; currency: unknown };
+  grandTotal: { minor: number; currency: unknown };
+  lines: readonly {
+    listUnitPrice: { minor: number; currency: unknown };
+    discountTotal: { minor: number; currency: unknown };
+    unitPrice: { minor: number; currency: unknown };
+    lineTotal: { minor: number; currency: unknown };
+    vatTotal: { minor: number; currency: unknown };
+  }[];
+};
+
+const isValidCheckoutQuote = (quote: QuoteForValidation): boolean => {
+  const currency = parseCurrency(quote.currency);
+  if (!currency || !quote.lines.length) return false;
+  const entries = [
+    quote.merchandiseTotal,
+    quote.discountTotal,
+    quote.shippingTotal,
+    quote.smallOrderCharge,
+    quote.vatTotal,
+    quote.grandTotal,
+    ...(quote.shippingVatTotal ? [quote.shippingVatTotal] : []),
+    ...(quote.merchandiseVatTotal ? [quote.merchandiseVatTotal] : []),
+    ...quote.lines.flatMap((line) => [line.listUnitPrice, line.discountTotal, line.unitPrice, line.lineTotal, line.vatTotal]),
+  ];
+  return (
+    entries.every((entry) => entry && entry.currency === currency && Number.isSafeInteger(entry.minor) && entry.minor >= 0) &&
+    quote.grandTotal.minor > 0
+  );
+};
 
 type LegacyOrderInput = Record<string, unknown> & {
   checkoutRequestId?: unknown;
@@ -246,8 +286,22 @@ export const createPlaceOrderUseCase =
         });
         if (quoteResult.kind === 'unavailable')
           throw new PlaceOrderError('product_unavailable', 409, `Product ${quoteResult.productId} is no longer available for checkout.`);
+        if (quoteResult.kind === 'tax-unavailable')
+          throw new PlaceOrderError('invalid_quote', 422, `Tax policy is unavailable for product ${quoteResult.productId}.`);
         if (quoteResult.kind === 'delivery-unavailable')
           throw new PlaceOrderError('delivery_unavailable', 409, 'The selected delivery service is no longer available.');
+        if (!isValidCheckoutQuote(quoteResult.quote))
+          throw new PlaceOrderError('invalid_quote', 422, 'The checkout quote contains an invalid currency or total.');
+        if (typeof command.order.currency === 'string' && command.order.currency.trim() !== '') {
+          const requestedCurrency = parseNormalizedCurrency(command.order.currency);
+          if (!requestedCurrency || requestedCurrency !== quoteResult.quote.currency) {
+            throw new PlaceOrderError(
+              'currency_mismatch',
+              409,
+              'The checkout currency no longer matches the current storefront quote. Review the updated order summary before placing your order.',
+            );
+          }
+        }
         if (
           command.reviewedQuoteFingerprint &&
           command.reviewedQuoteFingerprint !== createCheckoutReviewFingerprint(cartResult.snapshot.revision, quoteResult.quote)
@@ -292,6 +346,7 @@ export const createPlaceOrderUseCase =
             listUnitPriceMinor: line.listUnitPrice.minor,
             discountPercent: line.discountPercent,
             discountTotalMinor: line.discountTotal.minor,
+            ...(line.vatRate !== undefined ? { vatRate: line.vatRate } : {}),
             vatTotalMinor: line.vatTotal.minor,
             unitPriceMinor: line.unitPrice.minor,
             lineTotalMinor: line.lineTotal.minor,
@@ -316,9 +371,13 @@ export const createPlaceOrderUseCase =
               : undefined,
           money: {
             currency: quoteResult.quote.currency,
+            ...(quoteResult.quote.pricesIncludeVat !== undefined ? { pricesIncludeVat: quoteResult.quote.pricesIncludeVat } : {}),
             merchandiseTotalMinor: quoteResult.quote.merchandiseTotal.minor,
             discountTotalMinor: quoteResult.quote.discountTotal.minor,
             shippingTotalMinor: quoteResult.quote.shippingTotal.minor,
+            ...(quoteResult.quote.shippingVatTotal !== undefined
+              ? { shippingVatTotalMinor: quoteResult.quote.shippingVatTotal.minor }
+              : {}),
             smallOrderChargeMinor: quoteResult.quote.smallOrderCharge.minor,
             vatRate: quoteResult.quote.vatRate,
             vatTotalMinor: quoteResult.quote.vatTotal.minor,

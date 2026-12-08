@@ -2,8 +2,12 @@ import { resolveAppliedDiscountPercent, resolveCustomerUnitPrice, resolveTierUni
 import { mockProducts } from '~~/server/utils/mockProducts';
 import type { UserInterface } from '~~/types/auth/user-interface';
 import type { ShippingOrderPricingOption } from '~~/types/order-summary/shipping-services';
-import type { Currency } from '~~/types/order/currency';
-import { DEFAULT_ORDER_VAT_RATE, resolveSmallOrderCharge, type SmallOrderChargeTier } from '~~/helpers/order-money';
+import { resolveSmallOrderCharge, type SmallOrderChargeTier } from '~~/helpers/order-money';
+import { STOREFRONT_CURRENCY, type Currency } from '~~/types/order/currency';
+import { SPANISH_STANDARD_VAT_RATE, catalogCategoryVatRates, extractInclusiveVatMinor, resolveCategoryVatRate } from './tax';
+
+export { SPANISH_STANDARD_VAT_RATE, catalogCategoryVatRates, extractInclusiveVatMinor, resolveCategoryVatRate };
+export const catalogCurrency: Currency = STOREFRONT_CURRENCY;
 
 export type CatalogMoney = Readonly<{
   minor: number;
@@ -15,6 +19,7 @@ export type CatalogQuoteLine = Readonly<{
   sku: string;
   name: string;
   quantity: number;
+  vatRate: number;
   listUnitPrice: CatalogMoney;
   discountPercent: number;
   discountTotal: CatalogMoney;
@@ -24,6 +29,7 @@ export type CatalogQuoteLine = Readonly<{
 
 export type CatalogQuote = Readonly<{
   currency: Currency;
+  pricesIncludeVat: boolean;
   quotedAt: Date;
   lines: readonly CatalogQuoteLine[];
   merchandiseTotal: CatalogMoney;
@@ -32,32 +38,40 @@ export type CatalogQuote = Readonly<{
   smallOrderTier: SmallOrderChargeTier | null;
 }>;
 
-export type QuoteItemsResult = { kind: 'quoted'; quote: CatalogQuote } | { kind: 'unavailable'; productId: string };
+export type QuoteItemsResult =
+  { kind: 'quoted'; quote: CatalogQuote } | { kind: 'unavailable'; productId: string } | { kind: 'tax-unavailable'; productId: string };
 
 export type CatalogCheckoutQuote = Omit<CatalogQuote, 'lines'> &
   Readonly<{
     lines: readonly (CatalogQuoteLine & { vatTotal: CatalogMoney })[];
     deliveryOption: ShippingOrderPricingOption;
     shippingTotal: CatalogMoney;
+    shippingVatTotal: CatalogMoney;
+    merchandiseVatTotal: CatalogMoney;
     vatRate: number;
     vatTotal: CatalogMoney;
     grandTotal: CatalogMoney;
   }>;
 
 export type QuoteCheckoutResult =
-  { kind: 'quoted'; quote: CatalogCheckoutQuote } | { kind: 'unavailable'; productId: string } | { kind: 'delivery-unavailable' };
+  | { kind: 'quoted'; quote: CatalogCheckoutQuote }
+  | { kind: 'unavailable'; productId: string }
+  | { kind: 'tax-unavailable'; productId: string }
+  | { kind: 'delivery-unavailable' };
 
 const deliveryOptions: readonly ShippingOrderPricingOption[] = [
-  { service: { id: 1, courierName: 'Demo Express', name: 'Standard Delivery' }, price: { total: 19.9, noVat: 16.72 } },
-  { service: { id: 2, courierName: 'Fast Lane', name: 'Next Day' }, price: { total: 29.9, noVat: 25.13 } },
+  { service: { id: 1, courierName: 'Demo Express', name: 'Standard Delivery' }, price: { total: 19.9, noVat: 16.45 } },
+  { service: { id: 2, courierName: 'Fast Lane', name: 'Next Day' }, price: { total: 29.9, noVat: 24.71 } },
 ];
 
-const smallOrderTiers: readonly SmallOrderChargeTier[] = [{ _id: 'soc-001', min: 0, max: 50, price: 4.99 }];
+// Owner decision D3 (2026-11-03): no small-order charge in EUR; historic RON snapshots keep theirs.
+const smallOrderTiers: readonly SmallOrderChargeTier[] = [];
 
 const quoteItems = async (input: {
   customer?: UserInterface;
   items: readonly { productId: string; quantity: number }[];
 }): Promise<QuoteItemsResult> => {
+  const currency = catalogCurrency;
   const lines: CatalogQuoteLine[] = [];
 
   for (const requested of input.items) {
@@ -65,6 +79,11 @@ const quoteItems = async (input: {
 
     if (!product?.active) {
       return { kind: 'unavailable', productId: requested.productId };
+    }
+
+    const vatRate = resolveCategoryVatRate(product.category);
+    if (vatRate === null) {
+      return { kind: 'tax-unavailable', productId: product._id };
     }
 
     const quantity = Math.max(0, Number(requested.quantity || 0));
@@ -79,16 +98,17 @@ const quoteItems = async (input: {
       sku: product.code,
       name: product.name,
       quantity,
-      listUnitPrice: { minor: listUnitPriceMinor, currency: 'RON' },
+      vatRate,
+      listUnitPrice: { minor: listUnitPriceMinor, currency },
       discountPercent,
-      discountTotal: { minor: discountTotalMinor, currency: 'RON' },
+      discountTotal: { minor: discountTotalMinor, currency },
       unitPrice: {
         minor: unitPriceMinor,
-        currency: 'RON',
+        currency,
       },
       lineTotal: {
         minor: unitPriceMinor * quantity,
-        currency: 'RON',
+        currency,
       },
     });
   }
@@ -100,20 +120,21 @@ const quoteItems = async (input: {
   return {
     kind: 'quoted',
     quote: {
-      currency: 'RON',
+      currency,
+      pricesIncludeVat: true,
       quotedAt: new Date(),
       lines,
       merchandiseTotal: {
         minor: totalMinor,
-        currency: 'RON',
+        currency,
       },
       discountTotal: {
         minor: discountTotalMinor,
-        currency: 'RON',
+        currency,
       },
       smallOrderCharge: {
         minor: Math.round(smallOrder.charge * 100),
-        currency: 'RON',
+        currency,
       },
       smallOrderTier: smallOrder.tier,
     },
@@ -132,21 +153,27 @@ const quoteCheckout = async (input: {
   deliveryServiceId?: string | number | null;
 }): Promise<QuoteCheckoutResult> => {
   const merchandise = await quoteItems(input);
-  if (merchandise.kind === 'unavailable') return merchandise;
+  if (merchandise.kind !== 'quoted') return merchandise;
 
   const delivery = await quoteDelivery(input.deliveryServiceId);
   if (delivery.kind === 'unavailable') return { kind: 'delivery-unavailable' };
 
+  const currency = merchandise.quote.currency;
   const shippingMinor = Math.round(delivery.option.price.total * 100);
-  const vatMinor = Math.round(merchandise.quote.merchandiseTotal.minor * DEFAULT_ORDER_VAT_RATE);
-  let allocatedVatMinor = 0;
-  const lines = merchandise.quote.lines.map((line, index, allLines) => {
-    const lineVatMinor =
-      index === allLines.length - 1 ? vatMinor - allocatedVatMinor : Math.round(line.lineTotal.minor * DEFAULT_ORDER_VAT_RATE);
-    allocatedVatMinor += lineVatMinor;
-    return { ...line, vatTotal: { minor: lineVatMinor, currency: 'RON' as const } };
-  });
-  const grandTotalMinor = merchandise.quote.merchandiseTotal.minor + merchandise.quote.smallOrderCharge.minor + shippingMinor + vatMinor;
+  const lines = merchandise.quote.lines.map((line) => ({
+    ...line,
+    vatTotal: {
+      minor: extractInclusiveVatMinor(line.lineTotal.minor, line.vatRate),
+      currency,
+    },
+  }));
+  const merchandiseVatMinor = lines.reduce((sum, line) => sum + line.vatTotal.minor, 0);
+  const shippingVatMinor = extractInclusiveVatMinor(shippingMinor, SPANISH_STANDARD_VAT_RATE);
+  const vatMinor = merchandiseVatMinor + shippingVatMinor;
+  const distinctRates = new Set(lines.map((line) => line.vatRate));
+  const vatRate = distinctRates.size === 1 ? (lines[0]?.vatRate ?? SPANISH_STANDARD_VAT_RATE) : SPANISH_STANDARD_VAT_RATE;
+  // Prices are VAT-inclusive: grand total is merchandise + smallOrderCharge + shipping without adding VAT on top.
+  const grandTotalMinor = merchandise.quote.merchandiseTotal.minor + merchandise.quote.smallOrderCharge.minor + shippingMinor;
 
   return {
     kind: 'quoted',
@@ -154,10 +181,12 @@ const quoteCheckout = async (input: {
       ...merchandise.quote,
       lines,
       deliveryOption: delivery.option,
-      shippingTotal: { minor: shippingMinor, currency: 'RON' },
-      vatRate: DEFAULT_ORDER_VAT_RATE,
-      vatTotal: { minor: vatMinor, currency: 'RON' },
-      grandTotal: { minor: grandTotalMinor, currency: 'RON' },
+      shippingTotal: { minor: shippingMinor, currency },
+      shippingVatTotal: { minor: shippingVatMinor, currency },
+      merchandiseVatTotal: { minor: merchandiseVatMinor, currency },
+      vatRate,
+      vatTotal: { minor: vatMinor, currency },
+      grandTotal: { minor: grandTotalMinor, currency },
     },
   };
 };

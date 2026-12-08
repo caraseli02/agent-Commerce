@@ -1,6 +1,7 @@
 import { resolveCustomerUnitPrice } from '~~/helpers/cart-pricing';
 import { buildCategoryCrumbs, categoryBrowseUrl, getProductTaxonomyPath } from '~~/helpers/categoryPath.helper';
 import type { ProductDetail } from '~~/types/product';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 
 type JsonLdNode = Record<string, unknown>;
 
@@ -11,8 +12,8 @@ export interface ProductJsonLdContext {
   pageUrl: string;
 }
 
-/** The catalog prices in Lei; checkout (`useOrder`) places orders with the same ISO code. */
-export const PRODUCT_PRICE_CURRENCY = 'RON';
+/** The catalog prices in storefront currency; checkout (`useOrder`) uses the server quote currency. */
+export const PRODUCT_PRICE_CURRENCY = STOREFRONT_CURRENCY;
 
 const clean = (value: string | null | undefined) => (typeof value === 'string' ? value.trim() : '');
 

@@ -40,7 +40,7 @@
               class="flex items-center justify-between gap-3 text-xs leading-tight text-muted-foreground rounded-lg bg-muted px-3.5 py-3"
             >
               <div class="flex-shrink-0">Quantity</div>
-              <div>Price (ex VAT)</div>
+              <div>Price (incl. VAT)</div>
             </div>
             <div class="font-Inter mt-1.5 mb-6 space-y-1 lg:mb-[25px]">
               <details v-if="bulkQuantities.size" class="mb-2 rounded-lg border border-border px-3.5 py-1 md:hidden md:py-2">

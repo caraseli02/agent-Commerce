@@ -8,6 +8,8 @@ export const checkoutErrorCodes = [
   'cart_changed',
   'quote_changed',
   'quote_cart_mismatch',
+  'currency_mismatch',
+  'invalid_quote',
   'stale_cart',
   'cart_empty',
   'checkout_already_started',

@@ -17,6 +17,7 @@ export type PendingOrderItem = Readonly<{
   listUnitPriceMinor: number;
   discountPercent: number;
   discountTotalMinor: number;
+  vatRate?: number;
   vatTotalMinor: number;
   unitPriceMinor: number;
   lineTotalMinor: number;
@@ -24,9 +25,11 @@ export type PendingOrderItem = Readonly<{
 
 export type PendingOrderMoney = Readonly<{
   currency: Currency;
+  pricesIncludeVat?: boolean;
   merchandiseTotalMinor: number;
   discountTotalMinor: number;
   shippingTotalMinor: number;
+  shippingVatTotalMinor?: number;
   smallOrderChargeMinor: number;
   vatRate: number;
   vatTotalMinor: number;
@@ -176,6 +179,7 @@ const createPending = async (input: CreatePendingOrderInput): Promise<CreatePend
       endDate: '',
     },
     subtotal: item.lineTotalMinor / 100,
+    ...(item.vatRate !== undefined ? { vatRate: item.vatRate } : {}),
     vatTotal: item.vatTotalMinor / 100,
     total: item.lineTotalMinor / 100,
   }));
@@ -188,15 +192,17 @@ const createPending = async (input: CreatePendingOrderInput): Promise<CreatePend
       paymentDetails: input.paymentDetails,
       money: {
         currency: input.money.currency,
+        ...(input.money.pricesIncludeVat !== undefined ? { pricesIncludeVat: input.money.pricesIncludeVat } : {}),
         subtotal: input.money.merchandiseTotalMinor / 100,
         discountAmount: input.money.discountTotalMinor / 100,
         shippingCost: input.money.shippingTotalMinor / 100,
+        ...(input.money.shippingVatTotalMinor !== undefined ? { shippingVatAmount: input.money.shippingVatTotalMinor / 100 } : {}),
         smallOrderCharge: input.money.smallOrderChargeMinor / 100,
         vatRate: input.money.vatRate,
         vatAmount: input.money.vatTotalMinor / 100,
         total: input.money.grandTotalMinor / 100,
       },
-      currency: 'ron',
+      currency: input.money.currency.toLowerCase(),
       type: input.orderType,
       note: firstNote ? { sender: firstNote.sender, message: firstNote.message } : undefined,
     } as Parameters<typeof buildRuntimeOrder>[0],

@@ -103,6 +103,7 @@ const props = defineProps<{
   item: CartProductsInterface;
   quoteLine?: OrderSummaryQuoteLine;
   currency?: Currency;
+  vatRate?: number;
   shortStock: boolean;
   stockItem: boolean;
 }>();
@@ -123,7 +124,7 @@ watch(
 const lineMoney = computed(() => resolveOrderSummaryLineMoney(props.item, props.quoteLine, props.stockItem ? 'stock' : 'backorder'));
 const hasDiscount = computed(() => lineMoney.value.discountPercent > 0);
 
-const vatPercent = 19;
+const vatPercent = computed(() => Math.round((lineMoney.value.vatRate ?? props.vatRate ?? 0.21) * 100));
 
 const taxPrice = computed(() => {
   return lineMoney.value.vatTotal;

@@ -43,15 +43,15 @@ describe('admin order KPIs grouped by currency', () => {
   it('never sums RON and EUR order totals together and reports per-currency totals and averages', async () => {
     const gross = await call('gross-revenue');
     expect(gross.data).toEqual({
-      total: 150,
-      currency: 'RON',
+      total: 120,
+      currency: 'EUR',
       byCurrency: { RON: 150, EUR: 120 },
     });
 
     const aov = await call('average-order-value');
     expect(aov.data).toEqual({
-      total: 75,
-      currency: 'RON',
+      total: 60,
+      currency: 'EUR',
       byCurrency: { RON: 75, EUR: 60 },
     });
   });

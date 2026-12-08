@@ -26,9 +26,12 @@ export interface ShippingOrderPricingResponse {
   };
   quote?: {
     currency: Currency;
+    pricesIncludeVat?: boolean;
     merchandiseTotal: number;
     discountTotal: number;
     shippingTotal: number;
+    shippingVatTotal?: number;
+    merchandiseVatTotal?: number;
     smallOrderCharge: number;
     vatRate: number;
     vatTotal: number;
@@ -42,6 +45,7 @@ export interface ShippingOrderPricingResponse {
     lines: Array<{
       productId: string;
       quantity: number;
+      vatRate?: number;
       listUnitPrice: number;
       discountPercent: number;
       discountTotal: number;

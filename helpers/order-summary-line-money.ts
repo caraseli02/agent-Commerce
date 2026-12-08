@@ -10,6 +10,7 @@ export type OrderSummaryLineMoney = {
   listUnitPrice: number;
   unitPrice: number;
   discountPercent: number;
+  vatRate?: number;
   vatTotal: number;
   subtotal: number;
 };
@@ -41,6 +42,7 @@ export const resolveOrderSummaryLineMoney = (
       listUnitPrice: quoteLine.listUnitPrice,
       unitPrice: quoteLine.unitPrice,
       discountPercent: quoteLine.discountPercent,
+      vatRate: quoteLine.vatRate,
       vatTotal: allocateSegmentMoney(quoteLine.vatTotal, immediateQuantity, totalQuantity, segment),
       subtotal: allocateSegmentMoney(quoteLine.lineTotal, immediateQuantity, totalQuantity, segment),
     };
