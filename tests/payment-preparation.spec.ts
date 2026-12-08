@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getCheckoutDatabase, withCheckoutTransaction } from '~~/server/infrastructure/checkout-database';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 
 const order = {
   type: 0,
@@ -968,7 +969,7 @@ describe('durable payment preparation boundary', () => {
       paymentId: firstTuple!.payment_id,
       status: 'PAID',
       amountMinor: expect.any(Number),
-      currency: 'RON',
+      currency: STOREFRONT_CURRENCY,
     });
     expect(firstResult.orderId).toBe(firstTuple!.order_id);
     expect(secondResult.orderId).toBe(secondTuple!.order_id);
