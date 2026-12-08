@@ -52,7 +52,9 @@
                     class="flex items-center justify-between gap-3 border-t border-border py-2 text-xs leading-tight"
                   >
                     <span class="text-muted-foreground">{{ bulkQuantity[0] }}+</span>
-                    <span :class="['text-foreground', productDiscount ? 'text-red' : '']">{{ bulkQuantity[1].toFixed(2) }} Lei</span>
+                    <span :class="['text-foreground', productDiscount ? 'text-red' : '']">{{
+                      formatMoney(bulkQuantity[1], STOREFRONT_CURRENCY)
+                    }}</span>
                   </div>
                 </div>
               </details>
@@ -65,7 +67,9 @@
                   @click="quantity = bulkQuantity[0]"
                 >
                   <div class="text-muted-foreground">{{ bulkQuantity[0] }}+</div>
-                  <div :class="['text-foreground', productDiscount ? 'text-red' : '']">{{ bulkQuantity[1].toFixed(2) }} Lei</div>
+                  <div :class="['text-foreground', productDiscount ? 'text-red' : '']">
+                    {{ formatMoney(bulkQuantity[1], STOREFRONT_CURRENCY) }}
+                  </div>
                 </div>
               </div>
             </div>
@@ -102,15 +106,19 @@
             <div class="flex items-center justify-between font-Inter mb-4 lg:justify-start lg:items-end">
               <div class="lg:mr-[15px]">
                 <div v-if="productDiscount" class="text-sm leading-tight text-muted-foreground line-through tabular-nums">
-                  {{ minPriceConfiguration ? `${minPriceConfiguration.price.toFixed(2)} Lei (${minPriceConfiguration.quantity}+)` : '-' }}
+                  {{
+                    minPriceConfiguration
+                      ? `${formatMoney(minPriceConfiguration.price, STOREFRONT_CURRENCY)} (${minPriceConfiguration.quantity}+)`
+                      : '-'
+                  }}
                 </div>
                 <div class="text-2xl leading-tight font-semibold tracking-[-0.015em] tabular-nums">
                   <span>
                     {{
                       discountPrice
-                        ? `${discountPrice.toFixed(2)} Lei`
+                        ? formatMoney(discountPrice, STOREFRONT_CURRENCY)
                         : minPriceConfiguration
-                          ? `${minPriceConfiguration.price.toFixed(2)} Lei`
+                          ? formatMoney(minPriceConfiguration.price, STOREFRONT_CURRENCY)
                           : '-'
                     }}
                   </span>
@@ -182,6 +190,8 @@ import CartIcon from '@/assets/icons/cart.svg';
 import type { ProductActionObject } from '~~/types/cart';
 import type { PriceConfigurationSettingsInterface, ProductInterface } from '~~/types/product';
 import { addToCartHelper, clampCartQuantity, initializeQuantities, parseProductPriceConfiguration } from '~~/helpers/prices.helper';
+import { formatMoney } from '~~/helpers/money-format';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 import { toast } from '~/components/ui/toast';
 import { useAuthStore } from '~/store/authStore';
 import { useCartStore } from '~/store/cartStore';

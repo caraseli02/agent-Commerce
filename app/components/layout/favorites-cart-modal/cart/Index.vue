@@ -24,7 +24,7 @@
           class="flex items-baseline justify-between leading-[1.25] font-semibold tabular-nums mb-4 md:text-xl md:leading-[1.2] md:mb-5"
         >
           <div>Subtotal</div>
-          <div class="text-right">{{ getCartSubtotal.toFixed(2) }} Lei</div>
+          <div class="text-right">{{ formatMoney(getCartSubtotal, STOREFRONT_CURRENCY) }}</div>
         </div>
         <NuxtLink
           v-if="hasItems"
@@ -49,6 +49,8 @@ import CartProductItem, { type CartLineItem } from '~/components/layout/favorite
 import { useCartStore } from '~/store/cartStore';
 import { cartReadCacheKey, loadCartRead } from '~/composables/loadCartRead';
 import { cartEmptyPreset, cartErrorPreset } from '~/components/global/empty-state-presets';
+import { formatMoney } from '~~/helpers/money-format';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 
 defineEmits(['close']);
 

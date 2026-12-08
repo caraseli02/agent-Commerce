@@ -1,5 +1,5 @@
 import type { OrderTableColumns } from '~~/types';
-import { formatLei, formatNumberWithCommas } from '~/utils/numbers';
+import { formatMoney, formatNumberWithCommas } from '~/utils/numbers';
 
 const MISSING = 'N/A';
 
@@ -14,6 +14,10 @@ export function orderTotal(total: unknown, prefix: string): string {
   return typeof total === 'number' && Number.isFinite(total) ? formatNumberWithCommas(total, prefix) : MISSING;
 }
 
+export function orderTotalMoney(total: unknown, currency?: string | null): string {
+  return typeof total === 'number' && Number.isFinite(total) ? formatMoney(total, currency) : MISSING;
+}
+
 export function orderTotalLei(total: unknown): string {
-  return typeof total === 'number' && Number.isFinite(total) ? formatLei(total) : MISSING;
+  return orderTotalMoney(total, 'RON');
 }

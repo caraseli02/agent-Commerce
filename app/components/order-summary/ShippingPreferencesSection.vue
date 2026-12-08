@@ -74,7 +74,7 @@
               </div>
             </div>
             <span class="whitespace-nowrap text-foreground text-sm font-medium leading-6 group-hover:text-primary transition duration-300">
-              {{ formatLei(deliveryType.price.total) }}
+              {{ formatMoney(deliveryType.price.total, shippingPreferences?.quote?.currency) }}
             </span>
           </UiButton>
         </div>
@@ -88,7 +88,7 @@ import type { PropType } from 'vue';
 import WarningErrorHuge from '@/assets/icons/warning-error-huge.svg';
 import RadioButton from '@/assets/icons/radio-button.svg';
 import RadioButtonChecked from '@/assets/icons/radio-button-checked.svg';
-import { formatLei } from '~~/helpers/money-format';
+import { formatMoney } from '~~/helpers/money-format';
 import { DeliveryMethodEnum, OrderType, type CheckoutOrderDraft } from '~~/types';
 import type {
   BackorderShippingTypesInterface,
@@ -147,7 +147,7 @@ export default defineComponent({
         this.order.stockorderOption = option;
       }
     },
-    formatLei,
+    formatMoney,
     // The quote returns its own copy of the charged option, so compare by service id, not identity.
     isSelectedDeliveryMethod(this: { order: CheckoutOrderDraft }, option: ShippingOrderPricingOption) {
       return this.order.deliveryMethod?.service?.id === option.service?.id;

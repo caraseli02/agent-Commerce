@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { orderTotal, orderTotalLei, orderUserInfo } from '../app/components/client-table/order/cellValues';
-import { formatLei, formatNumberWithCommas, formatOrderRef } from '../app/utils/numbers';
+import { orderTotal, orderTotalLei, orderTotalMoney, orderUserInfo } from '../app/components/client-table/order/cellValues';
+import { formatLei, formatMoney, formatNumberWithCommas, formatOrderRef } from '../app/utils/numbers';
 import type { OrderTableColumns } from '../types';
 
 const completeOrder = {
@@ -30,7 +30,13 @@ describe('order table cell values', () => {
 
   it('formats money like the storefront and unifies order references', () => {
     expect(formatLei(1499.99)).toBe('1499.99\u00a0Lei');
+    expect(formatMoney(1499.99, 'EUR')).toBe('€1499.99');
     expect(orderTotalLei(1499.99)).toBe('1499.99\u00a0Lei');
+    expect(orderTotalMoney(1499.99, 'RON')).toBe('1499.99\u00a0Lei');
+    expect(orderTotalMoney(84.9, 'EUR')).toBe('€84.90');
+    expect(orderTotalMoney(84.9, undefined)).toBe('84.90\u00a0Lei');
+    expect(orderTotalMoney(undefined, 'EUR')).toBe('N/A');
+    expect(orderTotalMoney(Number.NaN, 'EUR')).toBe('N/A');
     expect(orderTotalLei(undefined)).toBe('N/A');
     expect(formatOrderRef('#953775')).toBe('ORD-953775');
     expect(formatOrderRef('ORD-953775')).toBe('ORD-953775');

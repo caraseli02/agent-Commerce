@@ -17,6 +17,7 @@
         ref="tab"
         :item="item"
         :quote-line="quoteLine"
+        :currency="currency"
         :short-stock="shortStock as boolean"
         :stock-item="stockItem"
         class="item"
@@ -31,10 +32,12 @@
 import CartDeleteDialog from '~/components/cart/CartDeleteDialog.vue';
 import type { CartProductsInterface } from '~~/types/cart';
 import type { OrderSummaryQuoteLine } from '~~/helpers/order-summary-line-money';
+import type { Currency } from '~~/types/order/currency';
 
 const props = defineProps<{
   item: CartProductsInterface;
   quoteLine?: OrderSummaryQuoteLine;
+  currency?: Currency;
   stockItem: boolean;
 }>();
 

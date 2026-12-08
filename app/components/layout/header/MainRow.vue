@@ -159,6 +159,8 @@ import { useNotificationStore } from '~/store/notificationStore';
 import { useUiStore } from '~/store/uiStore';
 import { useClientReady } from '~/composables/useClientReady';
 import { useCartBadgeMotion } from '~/composables/useCartBadgeMotion';
+import { formatMoney } from '~~/helpers/money-format';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 
 const cartStore = useCartStore();
 const uiStore = useUiStore();
@@ -168,7 +170,7 @@ const isClientReady = useClientReady();
 const { isPulsing: isCartPulsing, syncFromCart, resetBaseline } = useCartBadgeMotion();
 const showCartBadge = computed(() => isClientReady.value && cartItems.value > 0);
 const showCartTotal = computed(() => isClientReady.value && totalCartPrice.value > 0);
-const formattedCartTotal = computed(() => `${Number(isClientReady.value ? totalCartPrice.value || 0 : 0).toFixed(2)} Lei`);
+const formattedCartTotal = computed(() => formatMoney(isClientReady.value ? totalCartPrice.value || 0 : 0, STOREFRONT_CURRENCY));
 const { getCart, getCartSubtotal } = storeToRefs(cartStore);
 
 const notificationStore = useNotificationStore();

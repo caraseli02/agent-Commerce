@@ -17,7 +17,7 @@
             <strong>
               {{
                 currentConfigurationDiscountPrice
-                  ? `${currentConfigurationDiscountPrice.toFixed(2)} Lei`
+                  ? formatMoney(currentConfigurationDiscountPrice, STOREFRONT_CURRENCY)
                   : minPriceConfiguration?.price.toFixed(2) || '-'
               }}
             </strong>
@@ -38,7 +38,7 @@
 
     <div class="flex items-end justify-between">
       <div class="font-Inter font-semibold leading-[1.25]">
-        {{ product ? (currentConfigurationDiscountPrice * (quantity || 1)).toFixed(2) : 0 }} Lei
+        {{ formatMoney(product ? currentConfigurationDiscountPrice * (quantity || 1) : 0, STOREFRONT_CURRENCY) }}
       </div>
       <QuantityButtons
         v-if="typeof productItem.quantity === 'number'"
@@ -62,6 +62,8 @@ import { ProductAction } from '~~/types/cart';
 import type { ProductActionObject } from '~~/types/cart';
 import type { PriceConfigurationSettingsInterface, ProductInterface } from '~~/types/product';
 import { parseProductPriceConfiguration } from '~~/helpers/prices.helper';
+import { formatMoney } from '~~/helpers/money-format';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 import { useAuthStore } from '~/store/authStore';
 import ImageWithFallback from '~/components/global/ImageWithFallback.vue';
 

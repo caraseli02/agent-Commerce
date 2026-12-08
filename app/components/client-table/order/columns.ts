@@ -12,7 +12,7 @@ import UserInfo from '~/components/dataTable/UserInfo.vue';
 import CellDate from '~/components/dataTable/CellDate.vue';
 import { renderColumnHeader } from '~/components/dataTable/renderColumnHeader';
 import { OrderTableColumnsEnum } from '~/components/client-table/order/columns.enum';
-import { orderTotalLei, orderUserInfo } from '~/components/client-table/order/cellValues';
+import { orderTotalMoney, orderUserInfo } from '~/components/client-table/order/cellValues';
 import { downloadDocument } from '~/composables/api/documents';
 import { useAuthStore } from '~/store/authStore';
 
@@ -70,7 +70,14 @@ export const columns: ColumnDef<OrderTableColumns>[] = [
   {
     accessorKey: OrderTableColumnsEnum.TOTAL,
     header: ({ column }) => renderColumnHeader(column, 'Total'),
-    cell: ({ row }) => h('div', { class: 'inline overflow-hidden' }, orderTotalLei(row.getValue(OrderTableColumnsEnum.TOTAL))),
+    cell: ({ row }) => {
+      const original = row.original as { money?: { currency?: string }; currency?: string };
+      return h(
+        'div',
+        { class: 'inline overflow-hidden' },
+        orderTotalMoney(row.getValue(OrderTableColumnsEnum.TOTAL), original.money?.currency ?? original.currency),
+      );
+    },
   },
   {
     id: 'actions',

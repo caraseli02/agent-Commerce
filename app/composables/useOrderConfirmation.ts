@@ -6,6 +6,7 @@ import { toast } from '~/components/ui/toast';
 import { downloadDocument as downloadDocumentApi } from '~/composables/api/documents';
 import { getOrderById } from '~/composables/api/orders';
 import { calculateOrderMoney } from '~~/helpers/order-money';
+import { parseNormalizedCurrency } from '~~/types/order/currency';
 import { paymentInfoHelper } from '~~/helpers/payment-info.helper';
 import { useAuthStore } from '~/store/authStore';
 import { OrderType } from '~~/types';
@@ -127,8 +128,10 @@ export function useOrderConfirmation(orderId: MaybeRefOrGetter<string | undefine
       shippingCost: currentOrder.shippingCost || 0,
     });
     const persistedMoney = currentOrder.money;
+    const currency = parseNormalizedCurrency(persistedMoney?.currency ?? currentOrder.currency) ?? 'RON';
 
     return {
+      currency,
       subtotal: persistedMoney?.subtotal ?? subtotal,
       discountPercentage,
       discountAmount: persistedMoney?.discountAmount ?? fallbackMoney.discountAmount,

@@ -79,7 +79,7 @@
           <template v-if="productDiscount">
             {{
               priceConfiguration
-                ? `${priceConfiguration.price.toFixed(2)} Lei
+                ? `${formatMoney(priceConfiguration.price, STOREFRONT_CURRENCY)}
                     (${priceConfiguration.quantity}+)`
                 : '-'
             }}
@@ -87,7 +87,7 @@
         </div>
         <div class="flex flex-wrap items-baseline gap-1">
           <strong class="text-base font-semibold leading-tight tracking-[-0.01em] tabular-nums md:text-lg">
-            {{ discountPrice ? `${discountPrice.toFixed(2)} Lei` : priceConfiguration?.price.toFixed(2) || '-' }}
+            {{ discountPrice ? formatMoney(discountPrice, STOREFRONT_CURRENCY) : priceConfiguration?.price.toFixed(2) || '-' }}
           </strong>
           <span class="text-xs text-muted-foreground">
             {{ priceConfiguration ? `(${priceConfiguration.quantity}+)` : '-' }}
@@ -117,6 +117,8 @@ import { storeToRefs } from 'pinia';
 import { MoreHorizontal } from '@lucide/vue';
 import type { PriceConfigurationSettingsInterface, ProductInterface } from '~~/types/product';
 import { addToCartHelper, resolveProductBrowsePricing } from '~~/helpers/prices.helper';
+import { formatMoney } from '~~/helpers/money-format';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 import { getProductTaxonomyPath, humanizeCategorySlug, toCategorySlugSegments } from '~~/helpers/categoryPath.helper';
 import { useCart } from '~/composables/useCart';
 import { useAuthStore } from '~/store/authStore';
