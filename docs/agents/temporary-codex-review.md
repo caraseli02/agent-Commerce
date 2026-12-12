@@ -61,3 +61,19 @@ pickup. The transfer does not activate the uninstalled native routing/recovery
 classifier; any future installation must reconcile these transferred identities
 and branch provenance before dispatch. A legacy branch remains evidence of who
 implemented it for review independence and protected-path checks.
+
+## Owner update — 2026-12-12 (Antigravity-built PRs)
+
+Vlad authorized independent evaluation by the separate Codex reviewer for PRs
+built in Antigravity sessions (for example `#898`, `#899`, and `#900`):
+
+- Antigravity sessions run outside Codex's local issue-chat registry. When an
+  Antigravity-built PR or linked issue records an owner-confirmed Antigravity
+  conversation UUID, that UUID serves as the corroborated `builder=<uuid>`
+  identity in
+  `<!-- codex-review-session: builder=<antigravity-conversation-uuid> reviewer=<actual-codex-review-chat-uuid> -->`,
+  provided the Codex reviewer verifies it had no implementation involvement in
+  the PR and uses a distinct reviewer chat UUID.
+- All other requirements remain unchanged: exact head and current base review,
+  fresh local verification gates and runtime/browser checks, live PR metadata
+  validation, no local receipt reuse from the builder, and final human merge.
