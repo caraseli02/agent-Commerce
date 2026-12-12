@@ -44,7 +44,7 @@ describe('orders route customer scope', () => {
 
     await handler({ headers: { authorization }, query: { userId: 'mock-customer-2' } });
 
-    expect(listOrders).toHaveBeenCalledWith('mock-customer-1');
+    expect(listOrders).toHaveBeenCalledWith('mock-customer-1', { includeAttention: false });
   });
 
   it('rejects unauthenticated order-history enumeration', async () => {
@@ -82,7 +82,7 @@ describe('orders route customer scope', () => {
       status: 'success',
       data: canonicalOrder,
     });
-    expect(findOrder).toHaveBeenCalledWith('placed-order-1', 'mock-customer-1');
+    expect(findOrder).toHaveBeenCalledWith('placed-order-1', 'mock-customer-1', { includeAttention: false });
   });
 
   it('forbids another customer order, 404s unknown orders and rejects unauthenticated detail reads', async () => {
@@ -97,7 +97,7 @@ describe('orders route customer scope', () => {
     await expect(handler({ headers: { authorization }, params: { id: 'another-customer-order' } })).rejects.toMatchObject({
       statusCode: 403,
     });
-    expect(findOrder).toHaveBeenCalledWith('another-customer-order', 'mock-customer-1');
+    expect(findOrder).toHaveBeenCalledWith('another-customer-order', 'mock-customer-1', { includeAttention: false });
 
     findOrder.mockReset();
     findOrder.mockResolvedValue(null);
@@ -119,7 +119,7 @@ describe('orders route customer scope', () => {
       status: 'success',
       data: canonicalOrder,
     });
-    expect(findOrder).toHaveBeenCalledWith('guest-order-1', 'guest-user-session-guest-owner-1');
+    expect(findOrder).toHaveBeenCalledWith('guest-order-1', 'guest-user-session-guest-owner-1', { includeAttention: false });
   });
 
   it('rejects a guest reading an order outside its session owner scope', async () => {
@@ -132,7 +132,7 @@ describe('orders route customer scope', () => {
     ).rejects.toMatchObject({
       statusCode: 404,
     });
-    expect(findOrder).toHaveBeenCalledWith('another-guest-order', 'guest-user-session-guest-owner-1');
+    expect(findOrder).toHaveBeenCalledWith('another-guest-order', 'guest-user-session-guest-owner-1', { includeAttention: false });
   });
 
   it('lets an admin read the unscoped order list and detail', async () => {
@@ -154,7 +154,7 @@ describe('orders route customer scope', () => {
       status: 'success',
       data: canonicalOrder,
     });
-    expect(listOrders).toHaveBeenCalledWith(undefined);
-    expect(findOrder).toHaveBeenCalledWith('admin-visible-order', undefined);
+    expect(listOrders).toHaveBeenCalledWith(undefined, { includeAttention: true });
+    expect(findOrder).toHaveBeenCalledWith('admin-visible-order', undefined, { includeAttention: true });
   });
 });
