@@ -65,7 +65,7 @@ describe('buildProductJsonLd', () => {
         '@type': 'Offer',
         url: `${SITE}/product/stm32f407vgt6`,
         price: 999.99,
-        priceCurrency: 'RON',
+        priceCurrency: 'EUR',
       },
     });
   });

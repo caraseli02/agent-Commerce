@@ -2,7 +2,8 @@ import type { ColumnDef } from '@tanstack/vue-table';
 import { renderColumnHeader } from '~/components/dataTable/renderColumnHeader';
 import StatusWithColor from '~/components/dataTable/StatusWithColor.vue';
 import type { ProductInterface } from '~~/types/product';
-import { formatLei } from '~/utils/numbers';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
+import { formatMoney } from '~/utils/numbers';
 
 const statusColors = {
   Active: 'bg-green-800',
@@ -39,7 +40,7 @@ export const columns: ColumnDef<ProductInterface>[] = [
     header: ({ column }) => renderColumnHeader(column, 'Price'),
     cell: ({ row }) => {
       const current = row.original.priceHistory?.find((entry) => entry.active) ?? row.original.priceHistory?.[0];
-      return h('div', { class: 'inline overflow-hidden' }, current ? formatLei(current.price) : 'N/A');
+      return h('div', { class: 'inline overflow-hidden' }, current ? formatMoney(current.price, STOREFRONT_CURRENCY) : 'N/A');
     },
     enableSorting: false,
   },

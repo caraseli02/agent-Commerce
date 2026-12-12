@@ -10,7 +10,8 @@ import { CustomerTableColumnsEnum } from '~/components/admin-table/customer/colu
 import AccountType from '~/components/dataTable/AccountType.vue';
 import { AccountType as AccountTypeEnum } from '~~/types';
 import { activateUser, deactivateUser, deleteUser } from '~/composables/api/dashboard-admin';
-import { formatLei } from '~/utils/numbers';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
+import { formatMoney } from '~/utils/numbers';
 
 export const columns: ColumnDef<CustomerTableColumns>[] = [
   // {
@@ -53,7 +54,7 @@ export const columns: ColumnDef<CustomerTableColumns>[] = [
   {
     accessorKey: CustomerTableColumnsEnum.SPENT,
     header: ({ column }) => renderColumnHeader(column, 'Spent'),
-    cell: ({ row }) => h('div', { class: 'inline overflow-hidden' }, formatLei(row.original.spent ?? 0)),
+    cell: ({ row }) => h('div', { class: 'inline overflow-hidden' }, formatMoney(row.original.spent ?? 0, STOREFRONT_CURRENCY)),
   },
   {
     accessorKey: CustomerTableColumnsEnum.ORDERS_COUNT,

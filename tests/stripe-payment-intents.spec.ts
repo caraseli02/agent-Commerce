@@ -515,6 +515,37 @@ describe('Stripe PaymentIntent adapter', () => {
     expect((await paymentState())?.stripe_payment_intent_create_started_at).toBeNull();
   });
 
+  it('creates and matches a PaymentIntent for an EUR payment', async () => {
+    const database = await getCheckoutDatabase();
+    await database.execute("UPDATE checkout_orders SET currency='EUR' WHERE id=$1", [orderId]);
+    await database.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    const fake = fakeProvider();
+    fake.create.mockImplementationOnce(async (_input, key) => {
+      const intent: StripePaymentIntent = { ...makeIntent(), currency: 'eur' };
+      fake.intents.set(key, intent);
+      return intent;
+    });
+    const adapter = createStripeIntentAdapter({ provider: fake.provider, enabled: () => true, now: () => now });
+    expect(await adapter.initiatePayment({ paymentId })).toEqual({
+      kind: 'requires-action',
+      nextAction: { type: 'client-secret', clientSecret: 'pi_stripe_adapter_secret_test' },
+    });
+    expect(fake.create).toHaveBeenCalledWith({ paymentId, orderId, amountMinor: 1234, currency: 'EUR' }, `payment:${paymentId}:intent`);
+  });
+
+  it('fails closed to recovery-required without calling Stripe when persisted currency is unsupported', async () => {
+    const database = await getCheckoutDatabase();
+    await database.execute("UPDATE checkout_payments SET currency='USD' WHERE id=$1", [paymentId]);
+    const fake = fakeProvider();
+    const adapter = createStripeIntentAdapter({ provider: fake.provider, enabled: () => true, now: () => now });
+    expect(await adapter.initiatePayment({ paymentId })).toEqual({ kind: 'recovery-required' });
+    expect(await adapter.reconcilePayment({ paymentId })).toEqual({ kind: 'recovery-required' });
+    expect(await adapter.cancelPayment({ paymentId, reason: 'abandoned' })).toEqual({ kind: 'recovery-required' });
+    expect(fake.create).not.toHaveBeenCalled();
+    expect(fake.retrieve).not.toHaveBeenCalled();
+    expect(fake.cancel).not.toHaveBeenCalled();
+  });
+
   it('keeps the production adapter off without the explicit activation gate', async () => {
     const previousProvider = process.env.PAYMENTS_PROVIDER;
     const previousApproval = process.env.STRIPE_GATE_A_APPROVED;

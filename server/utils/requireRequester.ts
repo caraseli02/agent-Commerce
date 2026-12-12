@@ -28,7 +28,8 @@ export const requireSelfOrAdmin = (event: H3Event, userId?: string | null): Requ
 // Unknown order → 404; an order owned by someone else → 403 unless the requester is an admin.
 export const requireOwnedOrder = async (event: H3Event, id?: string | null) => {
   const requester = requireRequester(event, { allowGuest: true });
-  const order = await orders.findById(id, requester.isAdmin ? undefined : requester.userId);
+  const readOptions = { includeAttention: requester.isAdmin };
+  const order = await orders.findById(id, requester.isAdmin ? undefined : requester.userId, readOptions);
   if (order) return order;
 
   if (!requester.isAdmin && (await orders.findById(id))) throw createError({ statusCode: 403, statusMessage: 'Forbidden' });

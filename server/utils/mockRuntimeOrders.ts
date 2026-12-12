@@ -3,6 +3,7 @@ import type { OrderType } from '~~/types/order-summary/item';
 import type { UserInterface } from '~~/types/auth/user-interface';
 import type { ShippingOrderPricingOption } from '~~/types/order-summary/shipping-services';
 import { calculateOrderMoney } from '~~/helpers/order-money';
+import type { Currency } from '~~/types/order/currency';
 
 type OrderProductLike = {
   subtotal?: number;
@@ -18,10 +19,12 @@ type OrderProductLike = {
 };
 
 type RuntimeOrderMoney = {
-  currency: 'RON';
+  currency: Currency;
+  pricesIncludeVat?: boolean;
   subtotal: number;
   discountAmount: number;
   shippingCost: number;
+  shippingVatAmount?: number;
   smallOrderCharge: number;
   vatRate: number;
   vatAmount: number;
@@ -302,7 +305,7 @@ export const buildRuntimeOrder = (payload: CreateOrderPayload, user: UserInterfa
     total: money.total,
     subtotal: money.subtotal,
     margin: 0,
-    currency: payload.currency || 'ron',
+    currency: payload.currency || money.currency.toLowerCase(),
     status: OrderStatus.Pending,
     type: payload.type ?? 0,
     shippingCost: money.shippingCost,

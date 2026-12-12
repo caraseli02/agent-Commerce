@@ -133,7 +133,7 @@ describe('checkout PostgreSQL persistence boundary', () => {
         "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE 'checkout_%'",
       );
 
-      expect(Number(migrationCount.rows[0]?.total)).toBe(14);
+      expect(Number(migrationCount.rows[0]?.total)).toBe(16);
       expect(tables.rows.map((table) => table.table_name)).toEqual(
         expect.arrayContaining([
           'checkout_claims',
@@ -291,6 +291,10 @@ describe('checkout PostgreSQL persistence boundary', () => {
         code: '23514',
         constraint: 'checkout_refunds_currency_check',
       });
+      await expect(insertRefund({ id: 'refund-lowercase-currency', paymentId: 'pay-refund-b', currency: 'eur' })).rejects.toMatchObject({
+        code: '23514',
+        constraint: 'checkout_refunds_currency_check',
+      });
       await expect(
         insertRefund({ id: 'refund-unknown-reason', paymentId: 'pay-refund-b', reason: 'operator_guess' }),
       ).rejects.toMatchObject({
@@ -348,12 +352,37 @@ describe('checkout PostgreSQL persistence boundary', () => {
           status: 'PENDING',
         },
       ]);
+
+      await pool.query(
+        `INSERT INTO checkout_orders
+           (id, customer_id, checkout_request_id, source_cart_id, source_cart_revision,
+            fingerprint, payload_json, created_at, updated_at, grand_total_minor, currency)
+         VALUES ('order-pay-refund-eur', 'order-pay-refund-eur', 'order-pay-refund-eur', 'order-pay-refund-eur', 1, 'fp', '{}', $1, $1, 2500, 'EUR')`,
+        [timestamp],
+      );
+      await pool.query(
+        `INSERT INTO checkout_payments
+           (id, order_id, payload_json, created_at, status, amount_minor, currency,
+            stripe_payment_intent_id, updated_at)
+         VALUES ('pay-refund-eur', 'order-pay-refund-eur', '{}', $1, 'PAID', 2500, 'EUR', 'pi-pay-refund-eur', $1)`,
+        [timestamp],
+      );
+      await insertRefund({ id: 'refund-eur', paymentId: 'pay-refund-eur', amountMinor: 2500, currency: 'EUR' });
+      await migrate(url.toString());
+      const rowsAfterEur = await pool.query<{ id: string; currency: string; amount_minor: number }>(
+        'SELECT id, currency, amount_minor FROM checkout_refunds ORDER BY id',
+      );
+      expect(rowsAfterEur.rows).toEqual([
+        { id: 'refund-a', currency: 'RON', amount_minor: 1234 },
+        { id: 'refund-b', currency: 'RON', amount_minor: 1234 },
+        { id: 'refund-eur', currency: 'EUR', amount_minor: 2500 },
+      ]);
     } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA IF EXISTS ${schemaIdentifier} CASCADE`);
       await admin.end();
     }
-  });
+  }, 60_000);
 
   it('expands populated 001–005 claims without changing rows or legacy writer compatibility, and replays safely', async () => {
     const connectionString = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
@@ -477,7 +506,7 @@ describe('checkout PostgreSQL persistence boundary', () => {
       );
       const refundsBeforeReplay = (await pool.query('SELECT * FROM checkout_refunds ORDER BY id')).rows;
       const historyBefore = (await pool.query('SELECT * FROM checkout_schema_migrations ORDER BY filename')).rows;
-      expect(historyBefore).toHaveLength(14);
+      expect(historyBefore).toHaveLength(16);
       expect(historyBefore[5]).toMatchObject({
         filename: '006_paid_recovery_claim.sql',
         checksum: createHash('sha256').update(source('server/infrastructure/migrations/006_paid_recovery_claim.sql')).digest('hex'),
@@ -553,7 +582,7 @@ describe('checkout PostgreSQL persistence boundary', () => {
       await migrate(url.toString());
       await migrate(url.toString());
       const migrations = await pool.query<{ total: string }>('SELECT COUNT(*) AS total FROM checkout_schema_migrations');
-      expect(Number(migrations.rows[0]?.total)).toBe(14);
+      expect(Number(migrations.rows[0]?.total)).toBe(16);
 
       const existing = await pool.query<{
         status: string;

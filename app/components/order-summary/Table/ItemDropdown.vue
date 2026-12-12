@@ -22,16 +22,18 @@
             </div>
             <div v-if="lineMoney.discountPercent" class="flex flex-col text-center h-[36px] justify-center">
               <span v-if="hasDiscount" class="whitespace-nowrap line-through text-foreground text-sm font-normal leading-5">{{
-                formatLei(lineMoney.listUnitPrice)
+                formatMoney(lineMoney.listUnitPrice, currency)
               }}</span>
               <span
                 class="whitespace-nowrap text-sm font-normal leading-5"
                 :class="hasDiscount ? 'text-rose-700 dark:text-rose-400' : ''"
-                >{{ formatLei(lineMoney.unitPrice) }}</span
+                >{{ formatMoney(lineMoney.unitPrice, currency) }}</span
               >
             </div>
             <div v-else class="flex flex-col text-center h-[36px] justify-center">
-              <span class="whitespace-nowrap text-foreground text-sm font-normal leading-5">{{ formatLei(lineMoney.unitPrice) }}</span>
+              <span class="whitespace-nowrap text-foreground text-sm font-normal leading-5">{{
+                formatMoney(lineMoney.unitPrice, currency)
+              }}</span>
             </div>
           </div>
           <div class="flex flex-row justify-between items-center xl:flex-col xl:gap-4">
@@ -56,13 +58,13 @@
           <div class="flex flex-row justify-between items-center xl:flex-col xl:gap-4">
             <span class="text-foreground text-center text-sm font-normal leading-6 xl:gap-4 px-0 xl:px-4">Tax (VAT {{ vatPercent }}%)</span>
             <div class="flex flex-col text-center h-[36px] justify-center">
-              <span class="whitespace-nowrap text-foreground text-sm font-normal leading-5">{{ formatLei(taxPrice) }}</span>
+              <span class="whitespace-nowrap text-foreground text-sm font-normal leading-5">{{ formatMoney(taxPrice, currency) }}</span>
             </div>
           </div>
           <div class="flex flex-row justify-between items-center xl:flex-col xl:gap-4">
             <span class="text-foreground text-center text-sm font-normal leading-6 xl:gap-4 px-0 xl:px-4">Subtotal</span>
             <div class="flex flex-col text-center h-[36px] justify-center">
-              <span class="whitespace-nowrap text-foreground text-sm font-normal leading-5">{{ formatLei(subtotal) }}</span>
+              <span class="whitespace-nowrap text-foreground text-sm font-normal leading-5">{{ formatMoney(subtotal, currency) }}</span>
             </div>
           </div>
         </div>
@@ -92,13 +94,16 @@ import { resolveOrderSummaryLineMoney, type OrderSummaryQuoteLine } from '~~/hel
 import { ProductAction, type CartProductsInterface } from '~~/types/cart';
 
 import { OrderType } from '~~/types';
-import { formatLei } from '~~/helpers/money-format';
+import type { Currency } from '~~/types/order/currency';
+import { formatMoney } from '~~/helpers/money-format';
 
 const emits = defineEmits(['updateQuantity']);
 
 const props = defineProps<{
   item: CartProductsInterface;
   quoteLine?: OrderSummaryQuoteLine;
+  currency?: Currency;
+  vatRate?: number;
   shortStock: boolean;
   stockItem: boolean;
 }>();
@@ -119,7 +124,7 @@ watch(
 const lineMoney = computed(() => resolveOrderSummaryLineMoney(props.item, props.quoteLine, props.stockItem ? 'stock' : 'backorder'));
 const hasDiscount = computed(() => lineMoney.value.discountPercent > 0);
 
-const vatPercent = 19;
+const vatPercent = computed(() => Math.round((lineMoney.value.vatRate ?? props.vatRate ?? 0.21) * 100));
 
 const taxPrice = computed(() => {
   return lineMoney.value.vatTotal;

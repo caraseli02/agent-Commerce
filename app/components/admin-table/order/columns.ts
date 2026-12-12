@@ -9,7 +9,7 @@ import UserInfo from '~/components/dataTable/UserInfo.vue';
 import CellDate from '~/components/dataTable/CellDate.vue';
 import { renderColumnHeader } from '~/components/dataTable/renderColumnHeader';
 import { OrderTableColumnsEnum } from '~/components/client-table/order/columns.enum';
-import { orderTotalLei, orderUserInfo } from '~/components/client-table/order/cellValues';
+import { orderTotalMoney, orderUserInfo } from '~/components/client-table/order/cellValues';
 
 export const columns: ColumnDef<OrderTableColumns>[] = [
   // {
@@ -52,6 +52,7 @@ export const columns: ColumnDef<OrderTableColumns>[] = [
       h(StatusWithColor, {
         status: row.getValue(OrderTableColumnsEnum.STATUS) as string,
         options: statusColors,
+        needsAttention: row.original.fulfillmentSummary?.needsAttention ?? false,
       }),
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id));
@@ -60,7 +61,14 @@ export const columns: ColumnDef<OrderTableColumns>[] = [
   {
     accessorKey: OrderTableColumnsEnum.TOTAL,
     header: ({ column }) => renderColumnHeader(column, 'Total'),
-    cell: ({ row }) => h('div', { class: 'inline overflow-hidden' }, orderTotalLei(row.getValue(OrderTableColumnsEnum.TOTAL))),
+    cell: ({ row }) => {
+      const original = row.original as { money?: { currency?: string }; currency?: string };
+      return h(
+        'div',
+        { class: 'inline overflow-hidden' },
+        orderTotalMoney(row.getValue(OrderTableColumnsEnum.TOTAL), original.money?.currency ?? original.currency),
+      );
+    },
   },
   {
     id: 'actions',

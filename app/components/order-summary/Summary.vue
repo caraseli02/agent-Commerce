@@ -7,7 +7,7 @@
       <div class="flex flex-row justify-between w-full">
         <span class="text-muted-foreground text-sm font-normal leading-6">Subtotal</span>
         <span v-if="isSummaryReady" class="whitespace-nowrap text-foreground text-sm font-medium leading-6">{{
-          formatLei(resolvedSubtotal)
+          formatMoney(resolvedSubtotal, money?.currency)
         }}</span>
         <UiSkeleton v-else class="h-4 w-20" />
       </div>
@@ -16,7 +16,7 @@
           <span class="text-muted-foreground text-sm font-normal leading-6">Discount</span>
         </div>
         <span v-if="isSummaryReady" class="whitespace-nowrap text-foreground text-sm font-medium leading-6">{{
-          formatLei(resolvedDiscount)
+          formatMoney(resolvedDiscount, money?.currency)
         }}</span>
         <UiSkeleton v-else class="h-4 w-20" />
       </div>
@@ -38,7 +38,7 @@
         </div>
         <div class="flex flex-col justify-end">
           <span v-if="isSummaryReady" class="whitespace-nowrap text-foreground text-sm font-medium leading-6">{{
-            formatLei(smallOrder)
+            formatMoney(smallOrder, money?.currency)
           }}</span>
           <UiSkeleton v-else class="h-4 w-20" />
         </div>
@@ -49,7 +49,7 @@
             <UiDialogTitle>Small Order Handling Charge</UiDialogTitle>
             <UiDialogDescription>The handling charge is based on your reviewed merchandise subtotal, excluding VAT.</UiDialogDescription>
           </UiDialogHeader>
-          <OrderSummarySmallOrderModal v-if="quote?.smallOrderTier" :tier="quote.smallOrderTier" />
+          <OrderSummarySmallOrderModal v-if="quote?.smallOrderTier" :tier="quote.smallOrderTier" :currency="money?.currency" />
         </UiDialogContent>
       </UiDialog>
       <div class="flex flex-row justify-between w-full">
@@ -64,7 +64,7 @@
         </div>
         <div v-if="shipping" class="flex flex-col justify-end">
           <span v-if="isSummaryReady" class="whitespace-nowrap text-foreground text-sm font-medium leading-6">{{
-            formatLei(money?.shippingCost ?? 0)
+            formatMoney(money?.shippingCost ?? 0, money?.currency)
           }}</span>
           <UiSkeleton v-else class="h-4 w-20" />
         </div>
@@ -75,10 +75,12 @@
           <UiButton variant="ghost" size="icon" class="ml-2" aria-label="Tax information">
             <InformationIcon />
           </UiButton>
-          <span class="text-foreground text-sm font-normal leading-6 ml-6">(VAT {{ vatPercent }}%)</span>
+          <span class="text-foreground text-sm font-normal leading-6 ml-6"
+            >(VAT {{ vatPercent }}%{{ quote?.pricesIncludeVat ? ' incl.' : '' }})</span
+          >
         </div>
         <span v-if="isSummaryReady" class="whitespace-nowrap text-foreground text-sm font-medium leading-6">{{
-          formatLei(calculatedVAT)
+          formatMoney(calculatedVAT, money?.currency)
         }}</span>
         <UiSkeleton v-else class="h-4 w-20" />
       </div>
@@ -86,7 +88,7 @@
       <div class="flex flex-row justify-between w-full">
         <span class="text-foreground text-xl font-normal leading-9">Total</span>
         <span v-if="isSummaryReady" class="whitespace-nowrap text-foreground text-2xl font-semibold leading-9">{{
-          formatLei(calculatedTotal)
+          formatMoney(calculatedTotal, money?.currency)
         }}</span>
         <UiSkeleton v-else class="h-8 w-24" />
       </div>
@@ -99,7 +101,7 @@ import { storeToRefs } from 'pinia';
 import OrderSummarySmallOrderModal from './SmallOrderModal.vue';
 import InformationIcon from '~/assets/icons/information.svg';
 import { toCheckoutMoneyView, type CheckoutQuote } from '~~/helpers/checkout-quote';
-import { formatLei } from '~~/helpers/money-format';
+import { formatMoney } from '~~/helpers/money-format';
 import type { CheckoutOrderDraft } from '~~/types';
 import { useCartStore } from '~/store/cartStore';
 

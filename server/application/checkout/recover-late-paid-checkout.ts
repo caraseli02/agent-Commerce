@@ -34,6 +34,7 @@ export const recoverLatePaidCheckout = async (input: { paymentId: string; orderI
       payment.orderId !== input.orderId ||
       !order ||
       payment.amountMinor !== order.grandTotalMinor ||
+      !order.currency ||
       payment.currency !== order.currency ||
       order.ownerId !== claim.owner_id ||
       order.requestId !== claim.request_id ||

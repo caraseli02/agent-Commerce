@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
   const requester = requireRequester(event);
   const scopedUserId = requester.isAdmin ? query.userId : requester.userId;
 
-  let items = await orders.list(scopedUserId);
+  let items = await orders.list(scopedUserId, { includeAttention: requester.isAdmin });
 
   if (query.shortId?.trim()) {
     const expected = query.shortId.trim().toLowerCase().replace(/^#/, '');

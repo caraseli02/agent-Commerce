@@ -7,6 +7,8 @@ import type {
 } from '~~/types/general-settings/general-settings';
 import type { CartProductsInterface } from '~~/types/cart';
 import type { ShippingOrderPricingOption } from '~~/types/order-summary/shipping-services';
+import type { Currency as OrderCurrency } from '~~/types/order/currency';
+import type { OrderFulfillmentSummary } from '~~/types/fulfillment';
 
 export interface OrderSummaryItem {
   title: string;
@@ -88,11 +90,12 @@ export interface OrderInterface {
    * The order cannot have a parent if the type is Mixed.
    */
   parent?: string;
+  fulfillmentSummary?: OrderFulfillmentSummary | null;
 }
 
 export type OrderTableColumns = Pick<
   OrderInterface,
-  '_id' | 'shortId' | 'type' | 'user' | 'createdAt' | 'status' | 'total' | 'paymentDetails'
+  '_id' | 'shortId' | 'type' | 'user' | 'createdAt' | 'status' | 'total' | 'paymentDetails' | 'fulfillmentSummary'
 >;
 
 export interface OrderRequestInterface {
@@ -321,6 +324,7 @@ export enum PaymentTypeEnum {
 }
 
 export interface PaymentSummaryInterface {
+  currency?: OrderCurrency;
   subtotal?: number;
   discountPercentage?: number;
   discountAmount?: number;

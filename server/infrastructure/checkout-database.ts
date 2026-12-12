@@ -51,6 +51,8 @@ const getPostgresPool = () => {
 
 export const getCheckoutDatabase = async () => transactionContext.getStore() ?? createPostgresExecutor(getPostgresPool());
 
+export const isInsideCheckoutTransaction = () => Boolean(transactionContext.getStore());
+
 export const assertOutsideCheckoutTransaction = (operation = 'Payment continuation') => {
   if (transactionContext.getStore()) {
     throw new Error(`${operation} cannot run inside a checkout transaction.`);

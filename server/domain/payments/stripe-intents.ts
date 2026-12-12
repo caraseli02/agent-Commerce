@@ -1,4 +1,11 @@
-import { parsePersistedPaymentStatus, type PersistedPaymentStatus, type PaymentStatus } from './contracts';
+import {
+  parseCurrency,
+  parseNormalizedCurrency,
+  parsePersistedPaymentStatus,
+  type Currency,
+  type PersistedPaymentStatus,
+  type PaymentStatus,
+} from './contracts';
 import {
   assertOutsideCheckoutTransaction,
   getCheckoutDatabase,
@@ -17,7 +24,7 @@ export type StripePaymentIntent = Readonly<{
 
 export type StripeIntentProvider = Readonly<{
   create(
-    input: { paymentId: string; orderId: string; amountMinor: number; currency: 'RON' },
+    input: { paymentId: string; orderId: string; amountMinor: number; currency: Currency },
     idempotencyKey: string,
   ): Promise<StripePaymentIntent>;
   retrieve(intentId: string): Promise<StripePaymentIntent>;
@@ -29,7 +36,7 @@ type PaymentRow = {
   order_id: string;
   status: PersistedPaymentStatus | null;
   amount_minor: number;
-  currency: 'RON';
+  currency: Currency | null;
   stripe_payment_intent_id: string | null;
   stripe_payment_intent_create_started_at: Date | null;
   cancellation_requested_at: Date | null;
@@ -55,9 +62,9 @@ export type VerifiedIntentEventResult =
 
 type ReconciledStatus = PaymentStatus;
 
-type PersistedPaymentRow = Omit<PaymentRow, 'status'> & { status: unknown };
+type PersistedPaymentRow = Omit<PaymentRow, 'status' | 'currency'> & { status: unknown; currency: unknown };
 const parsePaymentRow = (row: PersistedPaymentRow | undefined): PaymentRow | null =>
-  row ? { ...row, status: parsePersistedPaymentStatus(row.status) } : null;
+  row ? { ...row, status: parsePersistedPaymentStatus(row.status), currency: parseCurrency(row.currency) } : null;
 
 const replayWindowMs = 24 * 60 * 60 * 1000;
 const recoveryRequired = { kind: 'recovery-required' } as const;
@@ -73,7 +80,8 @@ const readPayment = async (paymentId: string): Promise<PaymentRow | null> => {
 const isMatchingIntent = (intent: StripePaymentIntent, payment: PaymentRow) =>
   intent.id.startsWith('pi_') &&
   intent.amountMinor === Number(payment.amount_minor) &&
-  intent.currency.toUpperCase() === payment.currency &&
+  payment.currency !== null &&
+  parseNormalizedCurrency(intent.currency) === payment.currency &&
   intent.metadata.paymentId === payment.id &&
   intent.metadata.orderId === payment.order_id;
 
@@ -204,7 +212,7 @@ export const createStripeIntentAdapter = (options: {
     }
 
     const payment = await readPaymentByIntent(input.intentId);
-    if (!payment || !payment.status) return recoveryRequired;
+    if (!payment || !payment.status || !payment.currency) return recoveryRequired;
     let intent: StripePaymentIntent;
     try {
       intent = await options.provider.retrieve(input.intentId);
@@ -250,7 +258,7 @@ export const createStripeIntentAdapter = (options: {
             throw staleEventObservation;
           return verifiedEventResult(current, false);
         }
-        if (!payment.status || payment.status === 'FAILED') throw staleEventObservation;
+        if (!payment.status || !payment.currency || payment.status === 'FAILED') throw staleEventObservation;
         const transition = await applyReconciledPaymentTransition(database, {
           paymentId: payment.id,
           intentId: input.intentId,
@@ -280,7 +288,7 @@ export const createStripeIntentAdapter = (options: {
   const reconcilePayment = async (input: { paymentId: string }): Promise<ReconcilePaymentResult> => {
     assertOutsideCheckoutTransaction('Stripe PaymentIntent reconciliation');
     const payment = await readPayment(input.paymentId);
-    if (!payment || !payment.status) return recoveryRequired;
+    if (!payment || !payment.status || !payment.currency) return recoveryRequired;
     if (payment.status === 'PAID' || payment.status === 'CANCELED' || payment.status === 'FAILED')
       return reconciliationResultForStatus(payment.status);
     if (!isEnabled() || !payment.stripe_payment_intent_id) return recoveryRequired;
@@ -316,6 +324,10 @@ export const createStripeIntentAdapter = (options: {
         return null;
       }
     }
+    if (!payment.currency) {
+      await options.onRecoveryRequired?.(payment.id);
+      return null;
+    }
     const startedAt = payment.stripe_payment_intent_create_started_at;
     if (!startedAt || now().getTime() - new Date(startedAt).getTime() >= replayWindowMs) {
       if (startedAt) await options.onRecoveryRequired?.(payment.id);
@@ -339,7 +351,7 @@ export const createStripeIntentAdapter = (options: {
     assertOutsideCheckoutTransaction('Stripe PaymentIntent initiation');
     if (!isEnabled()) return recoveryRequired;
     let payment = await readPayment(input.paymentId);
-    if (payment && !payment.status) return recoveryRequired;
+    if (payment && (!payment.status || !payment.currency)) return recoveryRequired;
     if (!payment || payment.status === 'FAILED' || payment.status === 'CANCELED') return { kind: 'terminal-failure' };
     if (payment.status === 'PAID') return { kind: 'succeeded' };
     if (payment.cancellation_requested_at) return recoveryRequired;
@@ -353,7 +365,7 @@ export const createStripeIntentAdapter = (options: {
         [now().toISOString(), payment.id],
       );
       payment = parsePaymentRow(started) ?? (await readPayment(payment.id));
-      if (!payment || payment.cancellation_requested_at || payment.status !== 'PENDING') return recoveryRequired;
+      if (!payment || payment.cancellation_requested_at || payment.status !== 'PENDING' || !payment.currency) return recoveryRequired;
     }
     const intent = await recoverIntent(payment);
     if (!intent) return recoveryRequired;
@@ -387,7 +399,7 @@ export const createStripeIntentAdapter = (options: {
     assertOutsideCheckoutTransaction('Stripe PaymentIntent cancellation');
     if (!isEnabled()) return recoveryRequired;
     let payment = await readPayment(input.paymentId);
-    if (!payment || !payment.status) return recoveryRequired;
+    if (!payment || !payment.status || !payment.currency) return recoveryRequired;
     if (payment.status === 'PAID') {
       await options.onRecoveryRequired?.(payment.id);
       return { kind: 'paid' };
@@ -411,7 +423,7 @@ export const createStripeIntentAdapter = (options: {
       [now().toISOString(), payment.id],
     );
     payment = await readPayment(payment.id);
-    if (!payment || !payment.status) return recoveryRequired;
+    if (!payment || !payment.status || !payment.currency) return recoveryRequired;
     if (payment.status === 'PAID') {
       await options.onRecoveryRequired?.(payment.id);
       return { kind: 'paid' };

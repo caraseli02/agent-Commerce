@@ -8,6 +8,8 @@ import type { OrderInterface, OrderRequestInterface } from '~~/types';
 import { useAuthStore } from '~/store/authStore';
 import { toPersistedOrderLineMoneyView } from '~~/helpers/checkout-quote';
 import { resolveOrderLineIdentity } from '~~/helpers/order-line-identity';
+import { formatMoney } from '~~/helpers/money-format';
+import { parseNormalizedCurrency } from '~~/types/order/currency';
 
 const breakpoints = useBreakpoints(breakpointsTailwind);
 const lgAndLarger = breakpoints.greaterOrEqual('lg'); // sm and larger
@@ -27,6 +29,9 @@ const shippingMethod = computed(() =>
 );
 
 const persistedMoney = computed(() => (stockOrder.value as unknown as OrderInterface).money);
+const orderCurrency = computed(
+  () => parseNormalizedCurrency(persistedMoney.value?.currency ?? (stockOrder.value as { currency?: string }).currency) ?? 'RON',
+);
 const vatPercent = computed(() => Math.round((persistedMoney.value?.vatRate ?? DEFAULT_ORDER_VAT_RATE) * 100));
 
 const payment = computed(() => {
@@ -129,13 +134,11 @@ const payment = computed(() => {
             >
               <p class="text-foreground">
                 <span class="text-foreground" :class="item.discount.value ? 'line-through' : ''">
-                  {{ item.initialUnitPrice.toFixed(2) }}
+                  {{ formatMoney(item.initialUnitPrice, orderCurrency) }}
                 </span>
-                <span class="text-foreground"> Lei</span>
               </p>
               <p v-if="item.discount.value" class="mt-1 text-red-500">
-                <span class="text-red-500"> {{ item.unitPriceAfterDiscounts.toFixed(2) }}</span>
-                <span class="text-red-500">Lei</span>
+                <span class="text-red-500">{{ formatMoney(item.unitPriceAfterDiscounts, orderCurrency) }}</span>
               </p>
             </div>
             <div class="flex justify-center items-center flex-col text-sm min-w-[86px]">
@@ -150,14 +153,22 @@ const payment = computed(() => {
             </div>
             <div class="flex justify-center items-end flex-col text-sm min-w-[86px]">
               <p>
-                {{ toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).vatTotal.toFixed(2) }}
-                <span>Lei</span>
+                {{
+                  formatMoney(
+                    toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).vatTotal,
+                    orderCurrency,
+                  )
+                }}
               </p>
             </div>
             <div class="flex justify-center flex-col text-sm min-w-[86px] text-end">
               <p>
-                {{ toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).subtotal.toFixed(2) }}
-                <span> Lei</span>
+                {{
+                  formatMoney(
+                    toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).subtotal,
+                    orderCurrency,
+                  )
+                }}
               </p>
             </div>
           </template>
@@ -167,12 +178,10 @@ const payment = computed(() => {
                 <p class="my-auto leading-6 text-foreground">Unit Price</p>
                 <section class="flex flex-col leading-[143%]">
                   <p class="text-foreground line-through">
-                    <span class="leading-5">{{ item.initialUnitPrice.toFixed(2) }}</span>
-                    <span class="leading-5 text-foreground"> Lei</span>
+                    <span class="leading-5">{{ formatMoney(item.initialUnitPrice, orderCurrency) }}</span>
                   </p>
                   <p v-if="item.discount.value" class="font-medium text-red-500">
-                    <span> {{ item.unitPriceAfterDiscounts.toFixed(2) }}</span>
-                    <span class="text-red-500">Lei</span>
+                    <span>{{ formatMoney(item.unitPriceAfterDiscounts, orderCurrency) }}</span>
                   </p>
                 </section>
               </article>
@@ -200,15 +209,26 @@ const payment = computed(() => {
               </article>
               <article class="flex gap-5 justify-between mt-1 w-full leading-6 text-foreground max-md:flex-wrap max-md:max-w-full">
                 <p>Tax (VAT {{ vatPercent }}%)</p>
-                <p>{{ toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).vatTotal.toFixed(2) }} Lei</p>
+                <p>
+                  {{
+                    formatMoney(
+                      toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).vatTotal,
+                      orderCurrency,
+                    )
+                  }}
+                </p>
               </article>
               <article
                 class="flex gap-5 justify-between mt-1 w-full leading-6 whitespace-nowrap text-foreground max-md:flex-wrap max-md:max-w-full"
               >
                 <p>Subtotal</p>
                 <p>
-                  {{ toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).subtotal.toFixed(2) }}
-                  Lei
+                  {{
+                    formatMoney(
+                      toPersistedOrderLineMoneyView(item, persistedMoney?.vatRate ?? DEFAULT_ORDER_VAT_RATE).subtotal,
+                      orderCurrency,
+                    )
+                  }}
                 </p>
               </article>
             </section>
@@ -224,14 +244,14 @@ const payment = computed(() => {
           <section class="flex flex-col gap-2">
             <div class="flex gap-2 justify-between w-full text-sm font-medium leading-6">
               <div class="text-muted-foreground">Subtotal</div>
-              <div class="text-foreground">{{ payment.subtotal.toFixed(2) }} Lei</div>
+              <div class="text-foreground">{{ formatMoney(payment.subtotal, orderCurrency) }}</div>
             </div>
             <div v-if="payment.discountAmount" class="flex gap-2 justify-between w-full text-sm leading-6">
               <div class="flex gap-5 justify-between whitespace-nowrap">
                 <div class="font-medium text-muted-foreground">Discount</div>
                 <div class="text-foreground">{{ payment.discountRate.toFixed(2) }}%</div>
               </div>
-              <div class="font-medium text-foreground">{{ payment.discountAmount }} Lei</div>
+              <div class="font-medium text-foreground">{{ formatMoney(payment.discountAmount, orderCurrency) }}</div>
             </div>
             <div class="flex gap-5 text-sm leading-6">
               <div class="flex flex-col md:flex-row justify-between md:justify-start w-full gap-2 font-medium text-muted-foreground">
@@ -241,7 +261,9 @@ const payment = computed(() => {
                 </div>
                 <div>Small order charge</div>
               </div>
-              <div class="flex justify-end text-foreground font-medium min-w-12 w-full">{{ payment.handlingCharge.toFixed(2) }} Lei</div>
+              <div class="flex justify-end text-foreground font-medium min-w-12 w-full">
+                {{ formatMoney(payment.handlingCharge, orderCurrency) }}
+              </div>
             </div>
             <div class="flex gap-5 text-sm leading-6">
               <div class="flex flex-col md:flex-row justify-between md:justify-start w-full gap-2 font-medium text-muted-foreground">
@@ -251,7 +273,9 @@ const payment = computed(() => {
                 </div>
                 <div>{{ shippingMethod?.title }}</div>
               </div>
-              <div class="flex justify-end text-foreground font-medium min-w-12 w-full">{{ payment.shippingCost || 0 }} Lei</div>
+              <div class="flex justify-end text-foreground font-medium min-w-12 w-full">
+                {{ formatMoney(payment.shippingCost, orderCurrency) }}
+              </div>
             </div>
             <div class="flex gap-2 justify-between w-full text-sm leading-6">
               <div class="flex gap-5 justify-between whitespace-nowrap">
@@ -261,14 +285,14 @@ const payment = computed(() => {
                 </div>
                 <div class="text-foreground">({{ payment.taxRate }}%)</div>
               </div>
-              <div class="font-medium text-foreground">{{ payment.taxAmount.toFixed(2) }} Lei</div>
+              <div class="font-medium text-foreground">{{ formatMoney(payment.taxAmount, orderCurrency) }}</div>
             </div>
             <UiSeparator class="bg-accent" />
             <div class="flex gap-2 justify-between mt-2 w-full text-foreground">
               <div class="text-xl leading-9">
                 {{ type + ' Order Total' }}
               </div>
-              <div class="text-2xl font-semibold leading-9">{{ payment.stockOrderTotal.toFixed(2) }} Lei</div>
+              <div class="text-2xl font-semibold leading-9">{{ formatMoney(payment.stockOrderTotal, orderCurrency) }}</div>
             </div>
           </section>
         </div>

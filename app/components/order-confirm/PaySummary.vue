@@ -3,6 +3,7 @@ import { InfoIcon } from '@lucide/vue';
 import type { PropType } from 'vue';
 import { OrderType } from '~~/types';
 import type { PaymentSummaryInterface } from '~~/types';
+import { formatMoney } from '~~/helpers/money-format';
 
 const props = defineProps({
   orderPaySum: {
@@ -24,7 +25,7 @@ const shippingText = computed(() => props.orderPaySum.shippingText);
       <!-- Display Subtotal -->
       <div class="flex gap-2 justify-between w-full text-sm font-medium leading-6">
         <div class="text-muted-foreground">Subtotal</div>
-        <div class="text-foreground">{{ props.orderPaySum?.subtotal?.toFixed(2) }} Lei</div>
+        <div class="text-foreground">{{ formatMoney(props.orderPaySum?.subtotal, props.orderPaySum?.currency) }}</div>
       </div>
       <!-- Display Discount and its computed value -->
       <div class="flex gap-2 justify-between w-full text-sm leading-6">
@@ -32,7 +33,7 @@ const shippingText = computed(() => props.orderPaySum.shippingText);
           <div class="font-medium text-muted-foreground">Discount</div>
           <div class="text-foreground">{{ props.orderPaySum?.discountPercentage }} %</div>
         </div>
-        <div class="font-medium text-foreground">{{ props.orderPaySum?.discountAmount?.toFixed(2) || 0 }} Lei</div>
+        <div class="font-medium text-foreground">{{ formatMoney(props.orderPaySum?.discountAmount, props.orderPaySum?.currency) }}</div>
       </div>
       <!-- Handling Charge -->
       <div class="flex gap-5 text-sm leading-6">
@@ -44,7 +45,7 @@ const shippingText = computed(() => props.orderPaySum.shippingText);
           <div>Small order charge</div>
         </div>
         <div class="flex justify-end text-foreground font-medium min-w-12 w-full">
-          {{ props.orderPaySum?.handlingCharge?.toFixed(2) }} Lei
+          {{ formatMoney(props.orderPaySum?.handlingCharge, props.orderPaySum?.currency) }}
         </div>
       </div>
       <!-- Shipping Costs -->
@@ -56,7 +57,9 @@ const shippingText = computed(() => props.orderPaySum.shippingText);
           </div>
           <div>{{ shippingText }}</div>
         </div>
-        <div class="flex justify-end text-foreground font-medium min-w-12 w-full">{{ shippingCost?.toFixed(2) }} Lei</div>
+        <div class="flex justify-end text-foreground font-medium min-w-12 w-full">
+          {{ formatMoney(shippingCost, props.orderPaySum?.currency) }}
+        </div>
       </div>
       <!-- Tax Information -->
       <div class="flex gap-2 justify-between w-full text-sm leading-6">
@@ -67,29 +70,30 @@ const shippingText = computed(() => props.orderPaySum.shippingText);
           </div>
           <div class="text-foreground">({{ props.orderPaySum?.taxPercentage }} %)</div>
         </div>
-        <div class="font-medium text-foreground">{{ props.orderPaySum?.taxAmount?.toFixed(2) }} Lei</div>
+        <div class="font-medium text-foreground">{{ formatMoney(props.orderPaySum?.taxAmount, props.orderPaySum?.currency) }}</div>
       </div>
       <!-- Totals for Backorder and Stock Items -->
       <div v-if="props.orderPaySum.orderType === OrderType.Mixed" class="flex gap-2 justify-between w-full text-foreground">
         <div class="text-xl leading-9">Backorder Items Total</div>
         <div class="text-2xl font-semibold leading-9">
-          {{ props.orderPaySum?.backorderItemsTotal?.toFixed(2) }}
-          Lei
+          {{ formatMoney(props.orderPaySum?.backorderItemsTotal, props.orderPaySum?.currency) }}
         </div>
       </div>
       <div v-if="props.orderPaySum.orderType === OrderType.Mixed" class="flex gap-2 justify-between w-full text-foreground">
         <div class="text-xl leading-9">Stock Items Total</div>
-        <div class="text-2xl font-semibold leading-9">{{ props.orderPaySum?.stockItemsTotal?.toFixed(2) }} Lei</div>
+        <div class="text-2xl font-semibold leading-9">
+          {{ formatMoney(props.orderPaySum?.stockItemsTotal, props.orderPaySum?.currency) }}
+        </div>
       </div>
       <!-- Final Order Totals -->
       <UiSeparator class="bg-accent" />
       <div class="flex gap-2 justify-between w-full text-foreground">
         <div class="text-xl leading-9">Order Total</div>
-        <div class="text-2xl font-semibold leading-9">{{ props.orderPaySum?.orderTotal?.toFixed(2) }} Lei</div>
+        <div class="text-2xl font-semibold leading-9">{{ formatMoney(props.orderPaySum?.orderTotal, props.orderPaySum?.currency) }}</div>
       </div>
       <div v-if="props.orderPaySum.orderType === OrderType.Mixed" class="flex gap-2 justify-between w-full text-foreground">
         <div class="text-xl leading-9">Payable now</div>
-        <div class="text-2xl font-semibold leading-9">{{ props.orderPaySum?.payableNow?.toFixed(2) }} Lei</div>
+        <div class="text-2xl font-semibold leading-9">{{ formatMoney(props.orderPaySum?.payableNow, props.orderPaySum?.currency) }}</div>
       </div>
     </section>
   </div>
