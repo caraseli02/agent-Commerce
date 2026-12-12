@@ -22,6 +22,8 @@ enum TrackingStatus {
 interface Order {
   orderId: string;
   awb: string | null;
+  trackingProvider: string | null;
+  shipmentReference: string | null;
   amount: number;
   status: OrderStatus;
   company: {
@@ -57,17 +59,18 @@ const props = defineProps<{
 }>();
 
 const getTrackingStatus = (order: OrderInterface): TrackingStatus => {
+  const effectiveStatus = order?.fulfillmentSummary?.state ?? order?.status;
   const trackingHistory = order?.shippingDetails?.statusTracking?.history ?? [];
 
-  if (trackingHistory.some((status) => status.code === 0)) {
+  if (effectiveStatus === OrderStatus.Delivered || trackingHistory.some((status) => status.code === 0)) {
     return TrackingStatus.Fulfilled;
   }
 
-  if (trackingHistory.some((status) => status.code === 20050)) {
+  if (effectiveStatus === OrderStatus.Dispatched || trackingHistory.some((status) => status.code === 20050)) {
     return TrackingStatus.Transit;
   }
 
-  if (order?.status === OrderStatus.Packaging) {
+  if (effectiveStatus === OrderStatus.Packaging) {
     return TrackingStatus.Packaging;
   }
 
@@ -79,9 +82,11 @@ const processedOrder = computed<Order>(() => {
 
   return {
     orderId: props.order?.shortId || 'N/A',
-    awb: props.order?.shippingDetails?.statusTracking?.awb || null,
+    awb: props.order?.fulfillmentSummary?.trackingNumber || props.order?.shippingDetails?.statusTracking?.awb || null,
+    trackingProvider: props.order?.fulfillmentSummary?.trackingProvider || null,
+    shipmentReference: props.order?.fulfillmentSummary?.shipmentReference || null,
     amount: props.order?.total || 0,
-    status: props.order?.status || OrderStatus.Processing,
+    status: (props.order?.fulfillmentSummary?.state as OrderStatus | undefined) || props.order?.status || OrderStatus.Processing,
     company: {
       name: companyName,
       initial: companyName.charAt(0) || 'N',
@@ -91,6 +96,19 @@ const processedOrder = computed<Order>(() => {
     orderDate: props.order?.createdAt ? new Date(props.order.createdAt) : new Date(),
     trackingStatus: getTrackingStatus(props.order),
   };
+});
+
+const trackingProgressPercent = computed(() => {
+  switch (processedOrder.value.trackingStatus) {
+    case TrackingStatus.Fulfilled:
+      return 100;
+    case TrackingStatus.Transit:
+      return 85;
+    case TrackingStatus.Packaging:
+      return 50;
+    default:
+      return 15;
+  }
 });
 
 const formattedDate = computed(() => {
@@ -166,14 +184,24 @@ const handleMoreOptions = () => {
             class="flex justify-between md:justify-start gap-3 items-center self-stretch my-auto text-muted-foreground w-full md:w-auto text-base sm:text-2xl"
           >
             <span class="font-normal">AWB:</span>
-            <p v-if="processedOrder.awb" class="flex items-center gap-2">
-              {{ processedOrder.awb }}
+            <p v-if="processedOrder.awb" class="flex items-center gap-2 text-foreground">
+              <span v-if="processedOrder.trackingProvider" class="text-sm font-normal text-muted-foreground">
+                {{ processedOrder.trackingProvider }} ·
+              </span>
+              <span data-testid="order-tracking-number">{{ processedOrder.awb }}</span>
               <CopyClipboard :text="processedOrder.awb" />
             </p>
             <p v-else class="flex items-center gap-2 text-sm text-foreground">
               <span class="bg-orange-500 flex shrink-0 self-stretch my-auto w-3 h-3 rounded-full" aria-hidden="true" />
               Pending
             </p>
+          </div>
+          <div
+            v-if="processedOrder.shipmentReference"
+            class="flex justify-between md:justify-start gap-2 items-center self-stretch my-auto text-sm text-muted-foreground w-full md:w-auto"
+          >
+            <span>Ref:</span>
+            <span class="font-medium text-foreground">{{ processedOrder.shipmentReference }}</span>
           </div>
         </div>
 
@@ -262,12 +290,17 @@ const handleMoreOptions = () => {
           />
         </template>
         <div
+          role="progressbar"
+          aria-label="Order fulfillment progress"
+          :aria-valuenow="trackingProgressPercent"
+          aria-valuemin="0"
+          aria-valuemax="100"
           class="mx-6 md:mx-8 lg:mx-10 absolute inset-0 top-4 lg:top-3.5 flex-1 h-1 md:h-1.5 lg:h-2 bg-gray-200 rounded-full overflow-hidden min-w-[100px] md:min-w-[240px]"
         >
           <div
             class="h-full transition-all duration-300 ease-in-out rounded-full"
             :class="{
-              'bg-emerald-500 full': processedOrder.trackingStatus === TrackingStatus.Fulfilled,
+              'bg-emerald-500 w-full': processedOrder.trackingStatus === TrackingStatus.Fulfilled,
               'bg-blue-500 w-[85.5%]': processedOrder.trackingStatus === TrackingStatus.Transit,
               'bg-blue-500 w-1/2': processedOrder.trackingStatus === TrackingStatus.Packaging,
               'bg-purple-500 w-[12.5%]': processedOrder.trackingStatus === TrackingStatus.Processing,

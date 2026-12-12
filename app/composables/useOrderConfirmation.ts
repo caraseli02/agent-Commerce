@@ -104,6 +104,7 @@ export function useOrderConfirmation(orderId: MaybeRefOrGetter<string | undefine
   });
 
   const shippingMethod = computed(() => orderResponse.value.data?.order.shippingDetails.stockorderShippingType);
+  const fulfillmentSummary = computed(() => orderResponse.value.data?.order.fulfillmentSummary ?? null);
   const hasMixedItems = computed(() => {
     const stockIds = new Set(stockOrderItems.value.map((item) => item.id));
 
@@ -203,8 +204,14 @@ export function useOrderConfirmation(orderId: MaybeRefOrGetter<string | undefine
     orderTypeValue.value = response.data.order.type;
 
     if (response.data.order.type === OrderType.Mixed) {
-      stockOrder.value =
-        response.data.children.find((child) => child.type === OrderType.Stock) ?? (response.data.order as unknown as OrderRequestInterface);
+      const foundStockChild = response.data.children.find((child) => child.type === OrderType.Stock);
+      stockOrder.value = foundStockChild
+        ? ({
+            ...foundStockChild,
+            status: response.data.order.status,
+            fulfillmentSummary: response.data.order.fulfillmentSummary,
+          } as unknown as OrderRequestInterface)
+        : (response.data.order as unknown as OrderRequestInterface);
       backOrder.value =
         response.data.children.find((child) => child.type === OrderType.Back) ?? (response.data.order as unknown as OrderRequestInterface);
       stockOrderItems.value = stockOrder.value.products || [];
@@ -261,6 +268,7 @@ export function useOrderConfirmation(orderId: MaybeRefOrGetter<string | undefine
     paymentMethod,
     paymentMethodRecord,
     resolvedOrderTypeValue,
+    fulfillmentSummary,
     showCompanyDetails,
     showStockOrder,
     showBackOrder,

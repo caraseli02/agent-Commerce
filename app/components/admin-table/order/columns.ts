@@ -52,6 +52,7 @@ export const columns: ColumnDef<OrderTableColumns>[] = [
       h(StatusWithColor, {
         status: row.getValue(OrderTableColumnsEnum.STATUS) as string,
         options: statusColors,
+        needsAttention: row.original.fulfillmentSummary?.needsAttention ?? false,
       }),
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id));

@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, LayoutDashboard, PackageOpenIcon, ShoppingCart, TruckIcon, Undo2Icon } from '@lucide/vue';
-import { computed, onMounted, watch } from 'vue';
+import { ArrowLeft, LayoutDashboard, MapPin, PackageOpenIcon, ShoppingCart, TruckIcon, Undo2Icon } from '@lucide/vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { statusColors } from '~/components/client-table/order/options';
 import { normalizeOrderConfirmationOrderId, useOrderConfirmation } from '~/composables/useOrderConfirmation';
+import { formatReviewerDateTime } from '~~/helpers/reviewer-dates';
+import { OrderStatus } from '~~/types';
 
 interface BuyerConfirmationRouteProps {
   orderId?: string | string[];
@@ -31,11 +34,18 @@ const {
   showStockOrder,
   showBackOrder,
   resolvedOrderTypeValue,
+  fulfillmentSummary,
   getOrderTypeValueByOrder,
   loadOrderConfirmation,
   downloadDocument,
 } = useOrderConfirmation(normalizedOrderId);
 
+const currentOrder = computed(() => orderResponse.value.data?.order ?? null);
+const fulfillmentStatusColor = computed(() => {
+  const status = currentOrder.value?.status ?? OrderStatus.Pending;
+  return statusColors[status as keyof typeof statusColors] ?? 'bg-muted-foreground';
+});
+const showTrackingDialog = ref(false);
 const shippingMethodLabel = computed(() => shippingMethod.value?.service?.courierName);
 
 watch(normalizedOrderId, () => {
@@ -86,6 +96,42 @@ onMounted(() => {
         :payment-method="paymentMethodRecord"
         :on-download-document="downloadDocument"
       />
+      <section
+        v-if="currentOrder"
+        data-testid="buyer-fulfillment-summary"
+        class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-muted p-4 text-sm"
+      >
+        <div class="flex flex-wrap items-center gap-4 md:gap-6">
+          <div class="flex items-center gap-2">
+            <span class="text-muted-foreground">Fulfillment Status:</span>
+            <OrderConfirmStatusDisplay :status-color="fulfillmentStatusColor" :status-text="currentOrder.status" />
+          </div>
+          <div v-if="fulfillmentSummary?.trackingProvider" class="flex items-center gap-2">
+            <span class="text-muted-foreground">Carrier:</span>
+            <span class="font-medium text-foreground">{{ fulfillmentSummary.trackingProvider }}</span>
+          </div>
+          <div v-if="fulfillmentSummary?.trackingNumber" class="flex items-center gap-2">
+            <span class="text-muted-foreground">Tracking:</span>
+            <span data-testid="buyer-tracking-number" class="font-medium text-foreground">{{ fulfillmentSummary.trackingNumber }}</span>
+            <CopyClipboard :text="fulfillmentSummary.trackingNumber" label="Copy tracking number" />
+          </div>
+          <div v-if="fulfillmentSummary?.shipmentReference" class="flex items-center gap-2">
+            <span class="text-muted-foreground">Shipment Ref:</span>
+            <span class="font-medium text-foreground">{{ fulfillmentSummary.shipmentReference }}</span>
+          </div>
+          <div v-if="fulfillmentSummary?.updatedAt" class="flex items-center gap-2">
+            <span class="text-muted-foreground">Updated:</span>
+            <span class="text-foreground">{{ formatReviewerDateTime(fulfillmentSummary.updatedAt) }}</span>
+          </div>
+        </div>
+        <UiButton size="xs" variant="outline" @click="showTrackingDialog = true">
+          <span class="inline-flex items-center gap-2">
+            <MapPin class="h-4 w-4" aria-hidden="true" />
+            Track Order
+          </span>
+        </UiButton>
+      </section>
+      <LazyOrderConfirmTrackingDialog v-if="currentOrder" v-model="showTrackingDialog" :order="currentOrder" />
       <OrderConfirmDetails
         v-if="paymentMethod"
         :customer-details="customerDetails"

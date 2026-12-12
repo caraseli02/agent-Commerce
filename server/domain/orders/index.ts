@@ -5,6 +5,14 @@ import { getDemoOrders } from '~~/server/utils/mockDashboardDemo';
 import { getCheckoutDatabase } from '~~/server/infrastructure/checkout-database';
 import type { ReservationItem } from '~~/server/domain/inventory';
 import { parseCurrency, type Currency } from '~~/types/order/currency';
+import { payments } from '~~/server/domain/payments';
+import {
+  readFulfillmentProjections,
+  resolveProjectedOrderStatus,
+  toOrderFulfillmentSummary,
+  type ProjectedOrderFulfillment,
+} from '~~/server/domain/fulfillment/read-model';
+import type { FulfillmentIneligibleReason, OrderFulfillmentSummary } from '~~/types/fulfillment';
 
 export type { Currency } from '~~/types/order/currency';
 
@@ -53,7 +61,9 @@ export type CreatePendingOrderResult = { kind: 'created'; orderId: string } | { 
 
 export type ConfirmOrderPaymentResult = { kind: 'confirmed' } | { kind: 'already-confirmed' } | { kind: 'not-found' };
 
-type OrderRecord = ReturnType<typeof buildRuntimeOrder> extends { order: infer T } ? T : never;
+type OrderRecord = (ReturnType<typeof buildRuntimeOrder> extends { order: infer T } ? T : never) & {
+  fulfillmentSummary?: OrderFulfillmentSummary | null;
+};
 export type PersistedOrderResponse = {
   order: OrderRecord;
   children: unknown[];
@@ -88,7 +98,41 @@ const fingerprintOrder = (input: CreatePendingOrderInput) =>
     notes: input.notes,
   });
 
+export type OrderFulfillmentEligibility =
+  | Readonly<{ kind: 'eligible'; orderId: string; paymentId: string; payloadStatus: OrderStatus }>
+  | Readonly<{ kind: 'not-found' }>
+  | Readonly<{
+      kind: 'ineligible';
+      orderId: string;
+      reason: FulfillmentIneligibleReason;
+      payloadStatus: OrderStatus | null;
+    }>;
+
+export type OrderReadOptions = {
+  includeAttention?: boolean;
+};
+
+export const isSampleOrderRequestKey = (checkoutRequestId?: string | null): boolean =>
+  typeof checkoutRequestId === 'string' && checkoutRequestId.startsWith('demo-seed:');
+
 const parseOrder = (row: OrderRow) => JSON.parse(row.payload_json) as PersistedOrderResponse;
+
+const projectOrderRecord = (
+  payload: PersistedOrderResponse,
+  projection: ProjectedOrderFulfillment | undefined,
+  options: OrderReadOptions,
+): PersistedOrderResponse => {
+  if (!projection) return payload;
+  const includeOperatorMetadata = Boolean(options.includeAttention);
+  return {
+    ...payload,
+    order: {
+      ...payload.order,
+      status: resolveProjectedOrderStatus(payload.order.status, projection),
+      fulfillmentSummary: toOrderFulfillmentSummary(projection, { includeOperatorMetadata }),
+    },
+  };
+};
 
 // Cold admin pages read orders from several widgets at once; share one seed per process so
 // concurrent first requests wait for it instead of racing the same inserts.
@@ -422,41 +466,107 @@ const getCheckoutStatePreparation = async (orderId: string) => {
   };
 };
 
-const findById = async (id?: string | null, customerId?: string) => {
+const getFulfillmentEligibility = async (orderId: string, options: { forUpdate?: boolean } = {}): Promise<OrderFulfillmentEligibility> => {
+  const database = await getCheckoutDatabase();
+  const lockClause = options.forUpdate ? ' FOR UPDATE' : '';
+  const [row] = await database.query<OrderRow>(`SELECT * FROM checkout_orders WHERE id = $1${lockClause}`, [orderId]);
+  if (!row) return { kind: 'not-found' };
+
+  if (isSampleOrderRequestKey(row.checkout_request_id)) {
+    return { kind: 'ineligible', orderId: row.id, reason: 'sample-order', payloadStatus: null };
+  }
+
+  let payload: PersistedOrderResponse;
+  try {
+    payload = parseOrder(row);
+  } catch {
+    return { kind: 'ineligible', orderId: row.id, reason: 'invalid-order', payloadStatus: null };
+  }
+
+  const payloadStatus = payload?.order?.status;
+  const paymentStatusInPayload = payload?.order?.paymentDetails?.status;
+  if (!payload?.order || typeof payloadStatus !== 'string') {
+    return { kind: 'ineligible', orderId: row.id, reason: 'invalid-order', payloadStatus: null };
+  }
+
+  if (payloadStatus === OrderStatus.OnHold) {
+    return { kind: 'ineligible', orderId: row.id, reason: 'on-hold', payloadStatus };
+  }
+  if (payloadStatus === OrderStatus.Canceled) {
+    return { kind: 'ineligible', orderId: row.id, reason: 'canceled', payloadStatus };
+  }
+  if (payloadStatus === OrderStatus.Refunded || payloadStatus === OrderStatus.AbandonedCheckout) {
+    return { kind: 'ineligible', orderId: row.id, reason: 'invalid-order', payloadStatus };
+  }
+
+  if (!row.paid_by_payment_id) {
+    return { kind: 'ineligible', orderId: row.id, reason: 'unpaid', payloadStatus };
+  }
+
+  const payment = options.forUpdate
+    ? await payments.getPaymentPreparationForUpdate(row.paid_by_payment_id)
+    : await payments.getPaymentPreparation(row.paid_by_payment_id);
+
+  if (
+    !payment ||
+    payment.orderId !== row.id ||
+    payment.status !== 'PAID' ||
+    paymentStatusInPayload !== PaymentStatusEnum.Paid ||
+    payment.amountMinor !== Number(row.grand_total_minor) ||
+    payment.currency !== row.currency
+  ) {
+    return { kind: 'ineligible', orderId: row.id, reason: 'payment-not-paid', payloadStatus };
+  }
+
+  return {
+    kind: 'eligible',
+    orderId: row.id,
+    paymentId: payment.paymentId,
+    payloadStatus,
+  };
+};
+
+const findMatchingOrderRow = (rows: OrderRow[], searchId: string) =>
+  rows.find((candidate) => {
+    const payload = parseOrder(candidate);
+    const orderId = String(payload.order._id || '').toLowerCase();
+    const shortId = String(payload.order.shortId || '').toLowerCase();
+    return orderId === searchId || shortId === searchId || shortId.replace('#', '') === searchId;
+  });
+
+const findById = async (id?: string | null, customerId?: string, options: OrderReadOptions = {}) => {
   if (!id) return null;
   const searchId = String(id).toLowerCase();
   const database = await getCheckoutDatabase();
   let rows = customerId
     ? await database.query<OrderRow>('SELECT * FROM checkout_orders WHERE customer_id = $1 ORDER BY created_at DESC', [customerId])
     : await database.query<OrderRow>(`SELECT * FROM checkout_orders ORDER BY created_at DESC`);
-  const row = rows.find((candidate) => {
-    const payload = parseOrder(candidate);
-    const orderId = String(payload.order._id || '').toLowerCase();
-    const shortId = String(payload.order.shortId || '').toLowerCase();
-    return orderId === searchId || shortId === searchId || shortId.replace('#', '') === searchId;
-  });
-  if (row) return parseOrder(row);
+  let matchedRow = findMatchingOrderRow(rows, searchId);
 
-  await ensureDemoOrdersPersisted();
-  rows = customerId
-    ? await database.query<OrderRow>('SELECT * FROM checkout_orders WHERE customer_id = $1 ORDER BY created_at DESC', [customerId])
-    : await database.query<OrderRow>(`SELECT * FROM checkout_orders ORDER BY created_at DESC`);
-  const seededRow = rows.find((candidate) => {
-    const payload = parseOrder(candidate);
-    const orderId = String(payload.order._id || '').toLowerCase();
-    const shortId = String(payload.order.shortId || '').toLowerCase();
-    return orderId === searchId || shortId === searchId || shortId.replace('#', '') === searchId;
-  });
-  return seededRow ? parseOrder(seededRow) : null;
+  if (!matchedRow) {
+    await ensureDemoOrdersPersisted();
+    rows = customerId
+      ? await database.query<OrderRow>('SELECT * FROM checkout_orders WHERE customer_id = $1 ORDER BY created_at DESC', [customerId])
+      : await database.query<OrderRow>(`SELECT * FROM checkout_orders ORDER BY created_at DESC`);
+    matchedRow = findMatchingOrderRow(rows, searchId);
+  }
+  if (!matchedRow) return null;
+
+  const projections = await readFulfillmentProjections([matchedRow.id], { includeAttention: Boolean(options.includeAttention) });
+  return projectOrderRecord(parseOrder(matchedRow), projections.get(matchedRow.id), options);
 };
 
-const list = async (customerId?: string) => {
+const list = async (customerId?: string, options: OrderReadOptions = {}) => {
   await ensureDemoOrdersPersisted();
   const database = await getCheckoutDatabase();
   const rows = customerId
     ? await database.query<OrderRow>('SELECT * FROM checkout_orders WHERE customer_id = $1 ORDER BY created_at DESC', [customerId])
     : await database.query<OrderRow>(`SELECT * FROM checkout_orders ORDER BY created_at DESC`);
-  return rows.map((row) => parseOrder(row).order);
+  const projections = await readFulfillmentProjections(
+    rows.map((row) => row.id),
+    { includeAttention: Boolean(options.includeAttention) },
+  );
+  return rows.map((row) => projectOrderRecord(parseOrder(row), projections.get(row.id), options).order);
 };
 
 export const orders = {
@@ -469,6 +579,7 @@ export const orders = {
   getPaidRecoveryPreparation,
   confirmPaidRecovery,
   getCheckoutStatePreparation,
+  getFulfillmentEligibility,
   findById,
   list,
 };
