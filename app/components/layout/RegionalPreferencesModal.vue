@@ -28,16 +28,7 @@
           Choose a demo currency to preview pricing labels on demo.app. This portfolio build does not include locale translation, so
           storefront copy stays in English.
         </p>
-        <FormSelect
-          v-model="currency"
-          label="Demo currency"
-          placeholder="Currency"
-          :options="[
-            { value: 'ron', label: 'Lei' },
-            { value: 'euro', label: 'EURO' },
-            { value: 'usd', label: 'USD' },
-          ]"
-        />
+        <FormSelect v-model="currency" label="Demo currency" placeholder="Currency" :options="[storefrontCurrencyOption]" />
       </div>
 
       <div class="mt-auto flex items-center justify-center gap-2.5 pb-[50px]">
@@ -52,7 +43,7 @@
 import { storeToRefs } from 'pinia';
 import XIcon from '@/assets/icons/x.svg';
 import GlobeIcon from '@/assets/icons/globe.svg';
-import { useRegionalPreferencesStore } from '~/store/regionalPreferencesStore';
+import { storefrontCurrencyOption, useRegionalPreferencesStore } from '~/store/regionalPreferencesStore';
 
 const emits = defineEmits(['close']);
 

@@ -41,6 +41,7 @@ export const reestablishCheckoutReservation = async (input: {
       !payment.status ||
       payment.orderId !== input.orderId ||
       payment.amountMinor !== order.grandTotalMinor ||
+      !order.currency ||
       payment.currency !== order.currency
     )
       return { kind: 'recovery-required' };

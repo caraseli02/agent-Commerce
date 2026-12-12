@@ -35,17 +35,21 @@ export default defineEventHandler(async (event) => {
       if (quoteResult.kind === 'quoted') {
         quote = {
           currency: quoteResult.quote.currency,
+          pricesIncludeVat: quoteResult.quote.pricesIncludeVat,
           merchandiseTotal: quoteResult.quote.merchandiseTotal.minor / 100,
           smallOrderCharge: quoteResult.quote.smallOrderCharge.minor / 100,
           smallOrderTier: quoteResult.quote.smallOrderTier,
           discountTotal: quoteResult.quote.discountTotal.minor / 100,
           shippingTotal: quoteResult.quote.shippingTotal.minor / 100,
+          shippingVatTotal: quoteResult.quote.shippingVatTotal.minor / 100,
+          merchandiseVatTotal: quoteResult.quote.merchandiseVatTotal.minor / 100,
           vatRate: quoteResult.quote.vatRate,
           vatTotal: quoteResult.quote.vatTotal.minor / 100,
           grandTotal: quoteResult.quote.grandTotal.minor / 100,
           lines: quoteResult.quote.lines.map((line) => ({
             productId: line.productId,
             quantity: line.quantity,
+            vatRate: line.vatRate,
             listUnitPrice: line.listUnitPrice.minor / 100,
             discountPercent: line.discountPercent,
             discountTotal: line.discountTotal.minor / 100,

@@ -17,8 +17,9 @@
 import { markRaw, reactive, type Component } from 'vue';
 import { BanknoteIcon, PackageIcon, ReceiptIcon, ShoppingBagIcon } from '@lucide/vue';
 import { fetchOrders, fetchWidget } from '~/composables/api/orders';
-import type { WidgetApiType } from '~~/types/dashboard/admin-orders';
-import { formatLei } from '~/utils/numbers';
+import type { WidgetApiType, WidgetResponse } from '~~/types/dashboard/admin-orders';
+import { STOREFRONT_CURRENCY, supportedCurrencies } from '~~/types/order/currency';
+import { formatMoney } from '~/utils/numbers';
 
 interface KpiState {
   label: string;
@@ -47,17 +48,30 @@ const loadTotalOrders = async (card: KpiState) => {
   settle(card, result && result.status === 'success' ? Number(result.data.total_items).toLocaleString('en') : null);
 };
 
-const loadWidget = async (card: KpiState, type: WidgetApiType, format: (total: number) => string) => {
+const formatMoneyWidget = (result: WidgetResponse) => {
+  const byCurrency = result.data.byCurrency;
+  if (byCurrency) {
+    const entries = supportedCurrencies
+      .filter((code) => byCurrency[code] !== undefined)
+      .sort((a, b) => (a === STOREFRONT_CURRENCY ? -1 : b === STOREFRONT_CURRENCY ? 1 : 0));
+    if (entries.length > 1) {
+      return entries.map((code) => formatMoney(Number(byCurrency[code]), code)).join(' · ');
+    }
+  }
+  return formatMoney(Number(result.data.total), result.data.currency);
+};
+
+const loadWidget = async (card: KpiState, type: WidgetApiType, format: (result: WidgetResponse) => string) => {
   const result = await fetchWidget(type, -1).catch(() => null);
-  settle(card, result && result.status === 'success' ? format(Number(result.data.total)) : null);
+  settle(card, result && result.status === 'success' ? format(result) : null);
 };
 
 const [totalOrders, grossRevenue, averageOrderValue, productsSold] = cards as [KpiState, KpiState, KpiState, KpiState];
 
 if (import.meta.client) {
   loadTotalOrders(totalOrders);
-  loadWidget(grossRevenue, 'gross-revenue', formatLei);
-  loadWidget(averageOrderValue, 'average-order-value', formatLei);
-  loadWidget(productsSold, 'products-sold', (total) => total.toLocaleString('en'));
+  loadWidget(grossRevenue, 'gross-revenue', formatMoneyWidget);
+  loadWidget(averageOrderValue, 'average-order-value', formatMoneyWidget);
+  loadWidget(productsSold, 'products-sold', (result) => Number(result.data.total).toLocaleString('en'));
 }
 </script>

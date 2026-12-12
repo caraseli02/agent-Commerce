@@ -544,4 +544,27 @@ describe('signed Refund financial truth and compensation settlement', () => {
       vi.unstubAllEnvs();
     }
   });
+  it('applies verified Stripe refund events for EUR refunds and settles cleanly', async () => {
+    const db = await getCheckoutDatabase();
+    await db.execute("UPDATE checkout_orders SET currency='EUR' WHERE id=$1", [orderId]);
+    await db.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    await db.execute("UPDATE checkout_refunds SET currency='EUR' WHERE payment_id=$1", [paymentId]);
+    remote = { ...remote, currency: 'eur', status: 'succeeded' };
+    expect(await ingress(service(), 'refund.updated', 'evt_refund_eur', { currency: 'eur' })).toEqual({ kind: 'accepted' });
+    expect(await state()).toMatchObject({ refund_status: 'SUCCEEDED', workflow_status: 'finalized', order_status: 'Canceled' });
+  });
+  it('routes mismatched currency refund events for EUR refunds to recovery without settling', async () => {
+    const db = await getCheckoutDatabase();
+    await db.execute("UPDATE checkout_orders SET currency='EUR' WHERE id=$1", [orderId]);
+    await db.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    await db.execute("UPDATE checkout_refunds SET currency='EUR' WHERE payment_id=$1", [paymentId]);
+    remote = { ...remote, currency: 'eur', status: 'succeeded' };
+    expect(await ingress(service(), 'refund.updated', 'evt_refund_eur_mismatch', { currency: 'ron' })).toEqual({ kind: 'retry' });
+    expect(await state()).toMatchObject({
+      refund_status: 'PENDING',
+      workflow_status: 'compensation_recovery_required',
+      order_status: 'On Hold',
+    });
+    expect(retrieve).not.toHaveBeenCalled();
+  });
 });

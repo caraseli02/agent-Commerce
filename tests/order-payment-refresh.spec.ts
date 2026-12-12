@@ -439,6 +439,37 @@ describe('owner-scoped refresh/return over real HTTP and PostgreSQL', () => {
     expect(stripe.reconcilePayment).not.toHaveBeenCalled();
   });
 
+  it('reads and reconciles an EUR order and payment cleanly', async () => {
+    const database = await getCheckoutDatabase();
+    await database.execute("UPDATE checkout_orders SET currency='EUR' WHERE id=$1", [orderId]);
+    await database.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    const retrieveOriginal = retrieve.getMockImplementation()!;
+    retrieve.mockImplementation(async () => ({ ...(await retrieveOriginal(intentId)), currency: 'eur' }));
+
+    expect(await readOrderPaymentState(input)).toEqual({ kind: 'pending' });
+    expect(await response()).toEqual({ status: 200, body: { status: 'success', data: { kind: 'completed' } } });
+    expect(await state()).toMatchObject({
+      payment_status: 'PAID',
+      workflow_status: 'finalized',
+      paid_by_payment_id: paymentId,
+    });
+  });
+
+  it('fails closed when order and payment share an unsupported currency or disagree on currency', async () => {
+    const database = await getCheckoutDatabase();
+    await database.execute("UPDATE checkout_orders SET currency='USD' WHERE id=$1", [orderId]);
+    await database.execute("UPDATE checkout_payments SET currency='USD' WHERE id=$1", [paymentId]);
+    expect(await readOrderPaymentState(input)).toEqual({ kind: 'recovery-required' });
+    expect(await response()).toEqual({ status: 200, body: { status: 'success', data: { kind: 'recovery-required' } } });
+    expect(stripe.reconcilePayment).not.toHaveBeenCalled();
+
+    await database.execute("UPDATE checkout_orders SET currency='RON' WHERE id=$1", [orderId]);
+    await database.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    expect(await readOrderPaymentState(input)).toEqual({ kind: 'recovery-required' });
+    expect(await response()).toEqual({ status: 200, body: { status: 'success', data: { kind: 'recovery-required' } } });
+    expect(stripe.reconcilePayment).not.toHaveBeenCalled();
+  });
+
   it('rejects being wrapped in a retryable PostgreSQL transaction', async () => {
     await expect(
       withCheckoutTransaction(() => createRefreshOrderPayment({ reconcilePayment: stripe.reconcilePayment })(input)),

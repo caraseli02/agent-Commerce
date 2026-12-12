@@ -45,9 +45,11 @@ export const requireRefundCompensationRecovery = async (input: {
         payment?.status !== 'PAID' ||
         payment.orderId !== input.orderId ||
         payment.amountMinor !== order.grandTotalMinor ||
+        !order.currency ||
         payment.currency !== order.currency ||
         refund?.status !== 'FAILED' ||
         refund.orderId !== input.orderId ||
+        refund.currency !== order.currency ||
         order.paidByPaymentId !== input.paymentId ||
         !order.paidCanceled
       )

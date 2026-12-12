@@ -47,10 +47,12 @@ export const settleRefundCompensation = async (input: {
       payment?.status !== 'PAID' ||
       payment.orderId !== input.orderId ||
       payment.amountMinor !== order.grandTotalMinor ||
+      !order.currency ||
       payment.currency !== order.currency ||
       refund?.refundId !== input.refundId ||
       refund.status !== 'SUCCEEDED' ||
       refund.orderId !== input.orderId ||
+      refund.currency !== order.currency ||
       (!order.paidHeld && !order.paidCanceled)
     )
       return { kind: 'retry' };

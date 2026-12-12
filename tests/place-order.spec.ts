@@ -438,4 +438,105 @@ describe('PlaceOrder application workflow', () => {
       expect.objectContaining({ money: expect.objectContaining({ smallOrderChargeMinor: 499, grandTotalMinor: 7249 }) }),
     );
   });
+
+  it.each(['ron', 'RON', 'USD'])(
+    'rejects mismatched client currency %s before reserving inventory or preparing payment',
+    async (clientCurrency) => {
+      const { dependencies, createPending } = makeDependencies();
+      const base = await dependencies.catalog.quoteCheckout();
+      if (base.kind !== 'quoted') throw new Error('Expected quote');
+
+      dependencies.catalog.quoteCheckout.mockResolvedValueOnce({
+        kind: 'quoted',
+        quote: {
+          ...base.quote,
+          currency: 'EUR',
+          pricesIncludeVat: true,
+          lines: base.quote.lines.map((line) => ({
+            ...line,
+            listUnitPrice: { minor: line.listUnitPrice.minor, currency: 'EUR' as const },
+            discountTotal: { minor: line.discountTotal.minor, currency: 'EUR' as const },
+            unitPrice: { minor: line.unitPrice.minor, currency: 'EUR' as const },
+            lineTotal: { minor: line.lineTotal.minor, currency: 'EUR' as const },
+            vatRate: 0.21,
+            vatTotal: { minor: 17_36, currency: 'EUR' as const },
+          })),
+          merchandiseTotal: { minor: 100_00, currency: 'EUR' as const },
+          discountTotal: { minor: 5_00, currency: 'EUR' as const },
+          smallOrderCharge: { minor: 0, currency: 'EUR' as const },
+          shippingTotal: { minor: 19_90, currency: 'EUR' as const },
+          merchandiseVatTotal: { minor: 17_36, currency: 'EUR' as const },
+          shippingVatTotal: { minor: 3_45, currency: 'EUR' as const },
+          vatRate: 0.21,
+          vatTotal: { minor: 20_81, currency: 'EUR' as const },
+          grandTotal: { minor: 119_90, currency: 'EUR' as const },
+        },
+      });
+      const placeOrder = createPlaceOrderUseCase(dependencies, createPlaceOrderCoordinator());
+
+      await expect(
+        placeOrder(
+          makeCommand({
+            order: { ...makeCommand().order, currency: clientCurrency },
+          }),
+        ),
+      ).rejects.toMatchObject({ code: 'currency_mismatch', statusCode: 409 });
+
+      expect(dependencies.inventory.reserve).not.toHaveBeenCalled();
+      expect(createPending).not.toHaveBeenCalled();
+      expect(dependencies.payments.preparePayment).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects mixed-currency or tax-unavailable quotes before reserving inventory or preparing payment', async () => {
+    const { dependencies, createPending } = makeDependencies();
+    const valid = await dependencies.catalog.quoteCheckout();
+    if (valid.kind !== 'quoted') throw new Error('Expected quote');
+
+    dependencies.catalog.quoteCheckout.mockResolvedValueOnce({
+      kind: 'quoted',
+      quote: {
+        ...valid.quote,
+        currency: 'EUR',
+        shippingTotal: { minor: 19_90, currency: 'RON' },
+      },
+    });
+    const placeOrder = createPlaceOrderUseCase(dependencies, createPlaceOrderCoordinator());
+
+    await expect(placeOrder(makeCommand())).rejects.toMatchObject({ code: 'invalid_quote', statusCode: 422 });
+    expect(dependencies.inventory.reserve).not.toHaveBeenCalled();
+    expect(createPending).not.toHaveBeenCalled();
+
+    dependencies.catalog.quoteCheckout.mockResolvedValueOnce({
+      kind: 'tax-unavailable',
+      productId: 'prod-unknown',
+    });
+    await expect(placeOrder(makeCommand({ checkoutRequestId: 'checkout-tax-missing' }))).rejects.toMatchObject({
+      code: 'invalid_quote',
+      statusCode: 422,
+    });
+    expect(dependencies.inventory.reserve).not.toHaveBeenCalled();
+    expect(createPending).not.toHaveBeenCalled();
+  });
+
+  it('rejects a quote whose currency changed after buyer review before any side effect', async () => {
+    const { dependencies, createPending } = makeDependencies();
+    const currentQuote = await dependencies.catalog.quoteCheckout();
+    if (currentQuote.kind !== 'quoted') throw new Error('Expected quote');
+    const placeOrder = createPlaceOrderUseCase(dependencies, createPlaceOrderCoordinator());
+
+    await expect(
+      placeOrder(
+        makeCommand({
+          reviewedQuoteFingerprint: createCheckoutReviewFingerprint('7', {
+            ...currentQuote.quote,
+            currency: 'EUR',
+          }),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'quote_changed', statusCode: 409 });
+
+    expect(dependencies.inventory.reserve).not.toHaveBeenCalled();
+    expect(createPending).not.toHaveBeenCalled();
+  });
 });

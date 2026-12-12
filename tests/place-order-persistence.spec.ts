@@ -135,20 +135,24 @@ describe('durable PlaceOrder persistence', () => {
       unitPriceAfterDiscounts: 80.66,
       discount: expect.objectContaining({ value: 5, total: 4.24 }),
       subtotal: 80.66,
-      vatTotal: 15.33,
+      vatRate: 0.21,
+      vatTotal: 14,
     });
     expect(independentRead?.order.subtotal).toBe(80.66);
+    expect(independentRead?.order.currency).toBe('eur');
     expect(independentRead?.order.money).toEqual({
-      currency: 'RON',
+      currency: 'EUR',
+      pricesIncludeVat: true,
       subtotal: 80.66,
       discountAmount: 4.24,
       shippingCost: 19.9,
+      shippingVatAmount: 3.45,
       smallOrderCharge: 0,
-      vatRate: 0.19,
-      vatAmount: 15.33,
-      total: 115.89,
+      vatRate: 0.21,
+      vatAmount: 17.45,
+      total: 100.56,
     });
-    expect(independentRead?.order.total).toBe(115.89);
+    expect(independentRead?.order.total).toBe(100.56);
     expect(independentList.some((order) => order._id === first.orderId)).toBe(true);
     expect(crossCustomerRead).toBeNull();
     expect(crossCustomerList.some((order) => order._id === first.orderId)).toBe(false);
@@ -443,5 +447,149 @@ describe('durable PlaceOrder persistence', () => {
 
     expect(user.adminSettings?.discount?.value).toBe(0);
     expect(persisted?.order.subtotal).toBe(84.9);
+  });
+
+  it('creates Stripe PaymentIntents with exact EUR minor-unit agreement and keeps historic RON orders byte-identical', async () => {
+    const [cartModule, userModule, checkoutModule, ordersModule, paymentsModule, databaseModule, stateModule] = await Promise.all([
+      import('../server/utils/mockCart'),
+      import('../server/utils/mockUsers'),
+      import('../server/application/checkout/place-order'),
+      import('../server/domain/orders'),
+      import('../server/domain/payments'),
+      import('../server/infrastructure/checkout-database'),
+      import('../server/application/checkout/read-order-payment-state'),
+    ]);
+    const user = userModule.getMockUserById('mock-customer-1')!;
+    const cart = await cartModule.getMockCartForUser('mock-customer-1');
+    await cartModule.addProductsToMockCart(cart, [
+      { id: 'prod-1', stock: 1, isFolder: false },
+      { id: 'prod-2', stock: 1, isFolder: false },
+    ]);
+
+    const createdIntents: Array<{ amountMinor: number; currency: string; paymentId: string; orderId: string }> = [];
+    const adapter = paymentsModule.createStripeIntentAdapter({
+      enabled: () => true,
+      provider: {
+        create: async (input) => {
+          createdIntents.push(input);
+          return {
+            id: `pi_${input.orderId}`,
+            amountMinor: input.amountMinor,
+            currency: input.currency.toLowerCase(),
+            status: 'requires_payment_method',
+            clientSecret: 'pi_secret_eur_test',
+            metadata: { paymentId: input.paymentId, orderId: input.orderId },
+          };
+        },
+        retrieve: async (id) => ({
+          id,
+          amountMinor: createdIntents[0]!.amountMinor,
+          currency: 'eur',
+          status: 'requires_payment_method',
+          clientSecret: 'pi_secret_eur_test',
+          metadata: { paymentId: createdIntents[0]!.paymentId, orderId: createdIntents[0]!.orderId },
+        }),
+        cancel: async () => {
+          throw new Error('not expected');
+        },
+      },
+    });
+
+    const placed = await checkoutModule.createPlaceOrderUseCase(
+      {
+        cart: (await import('../server/domain/cart')).cart,
+        catalog: (await import('../server/domain/catalog')).catalog,
+        inventory: (await import('../server/domain/inventory')).inventory,
+        orders: ordersModule.orders,
+        payments: paymentsModule.payments,
+      },
+      checkoutModule.createPlaceOrderCoordinator(),
+      { requiresClientPayment: () => true },
+    )({
+      checkoutRequestId: 'eur-stripe-agreement',
+      cartId: String(cart._id),
+      cartOwnerId: 'mock-customer-1',
+      user,
+      order: orderInput,
+    });
+
+    const database = await databaseModule.getCheckoutDatabase();
+    const [claim] = await database.query<{ payment_id: string }>('SELECT payment_id FROM checkout_claims WHERE order_id=$1', [
+      placed.orderId,
+    ]);
+    const prep = await ordersModule.orders.getPaymentPreparation(placed.orderId);
+    expect(prep?.currency).toBe('EUR');
+    expect(await adapter.initiatePayment({ paymentId: claim!.payment_id })).toMatchObject({ kind: 'requires-action' });
+    expect(createdIntents).toHaveLength(1);
+    expect(createdIntents[0]).toMatchObject({
+      orderId: placed.orderId,
+      amountMinor: prep!.grandTotalMinor,
+      currency: 'EUR',
+    });
+
+    const historicPayload = JSON.stringify({
+      order: {
+        _id: 'ord-historic-ron-1',
+        shortId: '#HIS1',
+        user,
+        userId: 'mock-customer-1',
+        products: [{ id: 'prod-4', subtotal: 40, vatTotal: 7.6, total: 40, stock: 1, backorder_stock: 0 }],
+        money: {
+          currency: 'RON',
+          subtotal: 40,
+          discountAmount: 0,
+          shippingCost: 19.9,
+          smallOrderCharge: 4.99,
+          vatRate: 0.19,
+          vatAmount: 7.6,
+          total: 72.49,
+        },
+        currency: 'ron',
+        total: 72.49,
+        subtotal: 40,
+        status: 'Pending',
+        paymentDetails: { status: 0, type: 0 },
+        createdAt: '2026-09-01T00:00:00.000Z',
+        updatedAt: '2026-09-01T00:00:00.000Z',
+      },
+      children: [],
+    });
+    await database.execute(
+      `INSERT INTO checkout_orders
+         (id, customer_id, checkout_request_id, source_cart_id, source_cart_revision, fingerprint,
+          payload_json, created_at, updated_at, grand_total_minor, currency)
+       VALUES ('ord-historic-ron-1', 'mock-customer-1', 'req-historic-ron-1', 'cart-historic-ron', 1, 'fp-historic',
+               $1, '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z', 7249, 'RON')`,
+      [historicPayload],
+    );
+    await database.execute(
+      `INSERT INTO checkout_payments
+         (id, order_id, payload_json, created_at, status, amount_minor, currency, updated_at)
+       VALUES ('pay-historic-ron-1', 'ord-historic-ron-1', '{}', '2026-09-01T00:00:00.000Z', 'PENDING', 7249, 'RON', '2026-09-01T00:00:00.000Z')`,
+    );
+    await database.execute(
+      `INSERT INTO checkout_reservations (id, reservation_key, fingerprint, items_json, expires_at, status)
+       VALUES ('res-historic-ron-1', 'mock-customer-1:req-historic-ron-1', 'fp-historic', '[]', '2100-01-01T00:00:00.000Z', 'active')`,
+    );
+    await database.execute(
+      `INSERT INTO checkout_claims
+         (owner_id, request_id, fingerprint, cart_id, cart_revision, created_at, updated_at,
+          order_id, reservation_id, payment_id, workflow_status)
+       VALUES ('mock-customer-1', 'req-historic-ron-1', 'fp-historic', 'cart-historic-ron', 1,
+               '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z',
+               'ord-historic-ron-1', 'res-historic-ron-1', 'pay-historic-ron-1', 'payment_pending')`,
+    );
+
+    const readBack = await ordersModule.orders.findById('ord-historic-ron-1', 'mock-customer-1');
+    const [rawRow] = await database.query<{ payload_json: string; currency: string; grand_total_minor: number }>(
+      "SELECT payload_json, currency, grand_total_minor FROM checkout_orders WHERE id='ord-historic-ron-1'",
+    );
+    expect(rawRow?.payload_json).toBe(historicPayload);
+    expect(rawRow?.currency).toBe('RON');
+    expect(rawRow?.grand_total_minor).toBe(7249);
+    expect(readBack?.order.money).toMatchObject({ currency: 'RON', smallOrderCharge: 4.99, vatRate: 0.19, total: 72.49 });
+    expect(await stateModule.readOrderPaymentState({ ownerId: 'mock-customer-1', orderId: 'ord-historic-ron-1' })).toEqual({
+      kind: 'pending',
+    });
   });
 });

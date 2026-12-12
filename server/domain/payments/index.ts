@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { assertOutsideCheckoutTransaction, getCheckoutDatabase } from '~~/server/infrastructure/checkout-database';
 
-import { parsePersistedPaymentStatus, type PersistedPaymentStatus } from './contracts';
-export type { PaymentStatus, PersistedPaymentStatus } from './contracts';
+import { parseCurrency, parsePersistedPaymentStatus, type Currency, type PersistedPaymentStatus } from './contracts';
+export type { Currency, PaymentStatus, PersistedPaymentStatus } from './contracts';
 
 export { createStripeIntentAdapter } from './stripe-intents';
 export { createStripeRefundAdapter, getRefundPreparationForUpdate, readRefundContinuation } from './stripe-refunds';
@@ -19,7 +19,7 @@ export type PaymentPreparation = Readonly<{
   // null retains an existing row's identity while refusing unknown stored state.
   status: PersistedPaymentStatus | null;
   amountMinor: number;
-  currency: 'RON';
+  currency: Currency | null;
 }>;
 export type PreparePaymentResult = { kind: 'prepared' | 'existing' | 'recovery-required'; payment: PaymentPreparation };
 export type ContinuePaymentResult =
@@ -35,7 +35,7 @@ type PaymentRow = {
   order_id: string;
   status: unknown;
   amount_minor: number;
-  currency: 'RON';
+  currency: unknown;
   stripe_payment_intent_id: string | null;
   stripe_payment_intent_create_started_at: Date | null;
   cancellation_requested_at: Date | null;
@@ -47,7 +47,7 @@ const toPreparation = (row: PaymentRow): PaymentPreparation => {
     orderId: row.order_id,
     status,
     amountMinor: Number(row.amount_minor),
-    currency: row.currency,
+    currency: parseCurrency(row.currency),
   };
 };
 
@@ -70,7 +70,7 @@ const getPaymentPreparationForUpdate = async (paymentId: string) => {
 const preparePayment = async (input: {
   orderId: string;
   amountMinor: number;
-  currency: 'RON';
+  currency: Currency;
   legacyPaymentType?: number;
   legacyUseExistingPaymentMethod: boolean;
 }): Promise<PreparePaymentResult> => {

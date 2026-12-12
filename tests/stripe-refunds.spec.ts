@@ -347,4 +347,59 @@ describe('one full provider Refund', () => {
     await expect(withCheckoutTransaction(() => adapter().requestFullRefund(input))).rejects.toThrow('cannot run inside');
     expect(create).not.toHaveBeenCalled();
   });
+  it('creates, reconciles, and succeeds a full EUR refund alongside historic RON support', async () => {
+    const db = await getCheckoutDatabase();
+    await db.execute("UPDATE checkout_orders SET currency='EUR' WHERE id=$1", [orderId]);
+    await db.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    create.mockImplementationOnce(async (request) => {
+      remote = {
+        id: 're_full_refund_eur',
+        paymentIntentId: request.paymentIntentId,
+        amountMinor: request.amountMinor,
+        currency: 'eur',
+        status: 'pending',
+        metadata: { refundId: request.refundId, paymentId: request.paymentId, orderId: request.orderId },
+      };
+      return remote;
+    });
+    expect(await adapter().requestFullRefund(input)).toMatchObject({ kind: 'pending' });
+    expect(await row())!.toMatchObject({ status: 'PENDING', currency: 'EUR', stripe_refund_id: 're_full_refund_eur' });
+
+    retrieve.mockImplementationOnce(async () => ({ ...remote!, currency: 'EUR', status: 'succeeded' }));
+    expect(await adapter().requestFullRefund(input)).toMatchObject({ kind: 'succeeded' });
+    expect(await row())!.toMatchObject({ status: 'SUCCEEDED', currency: 'EUR', stripe_refund_id: 're_full_refund_eur' });
+    expect(await state())!.toMatchObject({ status: 'PAID', workflow_status: 'compensation_pending' });
+    expect(JSON.parse(String((await state())!.payload_json)).order.status).toBe('On Hold');
+  });
+  it('triggers recovery-required when provider returns wrong currency for an EUR refund', async () => {
+    const db = await getCheckoutDatabase();
+    await db.execute("UPDATE checkout_orders SET currency='EUR' WHERE id=$1", [orderId]);
+    await db.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    create.mockImplementationOnce(async (request) => ({
+      id: 're_full_refund_wrong_currency',
+      paymentIntentId: request.paymentIntentId,
+      amountMinor: request.amountMinor,
+      currency: 'ron',
+      status: 'succeeded',
+      metadata: { refundId: request.refundId, paymentId: request.paymentId, orderId: request.orderId },
+    }));
+    expect(await adapter().requestFullRefund(input)).toMatchObject({ kind: 'recovery-required' });
+    expect((await row())!.status).toBe('PENDING');
+    expect((await row())!.stripe_refund_id).toBeNull();
+  });
+  it('fails closed without provider calls or refund row when currency is unsupported', async () => {
+    const db = await getCheckoutDatabase();
+    await db.execute("UPDATE checkout_orders SET currency='USD' WHERE id=$1", [orderId]);
+    await db.execute("UPDATE checkout_payments SET currency='USD' WHERE id=$1", [paymentId]);
+    expect(await adapter().requestFullRefund(input)).toMatchObject({ kind: 'recovery-required' });
+    expect(create).not.toHaveBeenCalled();
+    expect(await row()).toBeUndefined();
+  });
+  it('fails closed without provider calls when order and payment currencies differ', async () => {
+    const db = await getCheckoutDatabase();
+    await db.execute("UPDATE checkout_payments SET currency='EUR' WHERE id=$1", [paymentId]);
+    expect(await adapter().requestFullRefund(input)).toMatchObject({ kind: 'recovery-required' });
+    expect(create).not.toHaveBeenCalled();
+    expect(await row()).toBeUndefined();
+  });
 });

@@ -7,6 +7,7 @@ import type {
 } from '~~/types/general-settings/general-settings';
 import type { CartProductsInterface } from '~~/types/cart';
 import type { ShippingOrderPricingOption } from '~~/types/order-summary/shipping-services';
+import type { Currency as OrderCurrency } from '~~/types/order/currency';
 import type { OrderFulfillmentSummary } from '~~/types/fulfillment';
 
 export interface OrderSummaryItem {
@@ -323,6 +324,7 @@ export enum PaymentTypeEnum {
 }
 
 export interface PaymentSummaryInterface {
+  currency?: OrderCurrency;
   subtotal?: number;
   discountPercentage?: number;
   discountAmount?: number;

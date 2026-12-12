@@ -46,6 +46,8 @@ export const checkoutErrorPresentation = {
   cart_changed: cartChanged,
   quote_changed: quoteChanged,
   quote_cart_mismatch: quoteChanged,
+  currency_mismatch: quoteChanged,
+  invalid_quote: quoteChanged,
   stale_cart: reviewRequired,
   cart_empty: {
     ...reviewRequired,

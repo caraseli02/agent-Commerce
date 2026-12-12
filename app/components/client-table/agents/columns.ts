@@ -11,6 +11,7 @@ import StatusWithColor from '~/components/dataTable/StatusWithColor.vue';
 import { useAuthStore } from '~/store/authStore';
 import { AccountRole } from '~~/types';
 import { activateUser, deactivateUser, deleteUser } from '~/composables/api/dashboard-admin';
+import { formatMoney } from '~/utils/numbers';
 
 const statusName: Record<AccountStatusEnum, string> = {
   [AccountStatusEnum.Inactive]: 'Inactive',
@@ -63,7 +64,12 @@ export const columns: ColumnDef<CustomerTableColumns>[] = [
   {
     accessorKey: AgentsTableColumnsEnum.TOTAL,
     header: ({ column }) => renderColumnHeader(column, 'Total'),
-    cell: ({ row }) => h('div', { class: 'inline overflow-hidden' }, formatLei(row.getValue(AgentsTableColumnsEnum.TOTAL))),
+    cell: ({ row }) =>
+      h(
+        'div',
+        { class: 'inline overflow-hidden' },
+        formatMoney(row.getValue(AgentsTableColumnsEnum.TOTAL), (row.original as { currency?: string }).currency),
+      ),
   },
   {
     id: 'actions',

@@ -10,6 +10,8 @@
       :key="`stock-${item.id}`"
       :item="item"
       :quote-line="quote?.lines.find((line) => line.productId === item.id)"
+      :currency="quote?.currency"
+      :vat-rate="quote?.vatRate"
       :stock-item="true"
       @update-quantity="updateSubtotal"
     />
@@ -22,6 +24,8 @@
       :key="`back-${item.id}`"
       :item="item"
       :quote-line="quote?.lines.find((line) => line.productId === item.id)"
+      :currency="quote?.currency"
+      :vat-rate="quote?.vatRate"
       :stock-item="false"
       @update-quantity="updateSubtotal"
     />

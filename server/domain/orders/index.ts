@@ -4,6 +4,7 @@ import { buildRuntimeOrder } from '~~/server/utils/mockRuntimeOrders';
 import { getDemoOrders } from '~~/server/utils/mockDashboardDemo';
 import { getCheckoutDatabase } from '~~/server/infrastructure/checkout-database';
 import type { ReservationItem } from '~~/server/domain/inventory';
+import { parseCurrency, type Currency } from '~~/types/order/currency';
 import { payments } from '~~/server/domain/payments';
 import {
   readFulfillmentProjections,
@@ -12,6 +13,8 @@ import {
   type ProjectedOrderFulfillment,
 } from '~~/server/domain/fulfillment/read-model';
 import type { FulfillmentIneligibleReason, OrderFulfillmentSummary } from '~~/types/fulfillment';
+
+export type { Currency } from '~~/types/order/currency';
 
 export type PendingOrderItem = Readonly<{
   productId: string;
@@ -22,16 +25,19 @@ export type PendingOrderItem = Readonly<{
   listUnitPriceMinor: number;
   discountPercent: number;
   discountTotalMinor: number;
+  vatRate?: number;
   vatTotalMinor: number;
   unitPriceMinor: number;
   lineTotalMinor: number;
 }>;
 
 export type PendingOrderMoney = Readonly<{
-  currency: 'RON';
+  currency: Currency;
+  pricesIncludeVat?: boolean;
   merchandiseTotalMinor: number;
   discountTotalMinor: number;
   shippingTotalMinor: number;
+  shippingVatTotalMinor?: number;
   smallOrderChargeMinor: number;
   vatRate: number;
   vatTotalMinor: number;
@@ -76,7 +82,7 @@ type OrderRow = {
   created_at: string;
   updated_at: string;
   grand_total_minor: number;
-  currency: 'RON';
+  currency: unknown;
 };
 
 const fingerprintOrder = (input: CreatePendingOrderInput) =>
@@ -217,6 +223,7 @@ const createPending = async (input: CreatePendingOrderInput): Promise<CreatePend
       endDate: '',
     },
     subtotal: item.lineTotalMinor / 100,
+    ...(item.vatRate !== undefined ? { vatRate: item.vatRate } : {}),
     vatTotal: item.vatTotalMinor / 100,
     total: item.lineTotalMinor / 100,
   }));
@@ -229,15 +236,17 @@ const createPending = async (input: CreatePendingOrderInput): Promise<CreatePend
       paymentDetails: input.paymentDetails,
       money: {
         currency: input.money.currency,
+        ...(input.money.pricesIncludeVat !== undefined ? { pricesIncludeVat: input.money.pricesIncludeVat } : {}),
         subtotal: input.money.merchandiseTotalMinor / 100,
         discountAmount: input.money.discountTotalMinor / 100,
         shippingCost: input.money.shippingTotalMinor / 100,
+        ...(input.money.shippingVatTotalMinor !== undefined ? { shippingVatAmount: input.money.shippingVatTotalMinor / 100 } : {}),
         smallOrderCharge: input.money.smallOrderChargeMinor / 100,
         vatRate: input.money.vatRate,
         vatAmount: input.money.vatTotalMinor / 100,
         total: input.money.grandTotalMinor / 100,
       },
-      currency: 'ron',
+      currency: input.money.currency.toLowerCase(),
       type: input.orderType,
       note: firstNote ? { sender: firstNote.sender, message: firstNote.message } : undefined,
     } as Parameters<typeof buildRuntimeOrder>[0],
@@ -344,7 +353,7 @@ const settlePaidCompensation = async (input: { orderId: string; paymentId: strin
 export type OrderPaymentPreparation = Readonly<{
   orderId: string;
   grandTotalMinor: number;
-  currency: 'RON';
+  currency: Currency;
   paidByPaymentId: string | null;
 }>;
 
@@ -352,8 +361,9 @@ const getPaymentPreparation = async (orderId: string): Promise<OrderPaymentPrepa
   const database = await getCheckoutDatabase();
   const rows = await database.query<OrderRow>('SELECT * FROM checkout_orders WHERE id = $1', [orderId]);
   const row = rows[0];
-  return row
-    ? { orderId: row.id, grandTotalMinor: Number(row.grand_total_minor), currency: row.currency, paidByPaymentId: row.paid_by_payment_id }
+  const currency = row ? parseCurrency(row.currency) : null;
+  return row && currency
+    ? { orderId: row.id, grandTotalMinor: Number(row.grand_total_minor), currency, paidByPaymentId: row.paid_by_payment_id }
     : null;
 };
 
@@ -439,7 +449,7 @@ const getCheckoutStatePreparation = async (orderId: string) => {
     cartId: row.source_cart_id,
     cartRevision: Number(row.source_cart_revision),
     grandTotalMinor: Number(row.grand_total_minor),
-    currency: row.currency,
+    currency: parseCurrency(row.currency),
     paidByPaymentId: row.paid_by_payment_id,
     unpaidPending: status === OrderStatus.Pending && paymentStatus === PaymentStatusEnum.Pending,
     paidHeld: status === OrderStatus.OnHold && paymentStatus === PaymentStatusEnum.Paid,

@@ -42,6 +42,8 @@ const modules: Record<string, unknown> = {
   '~/store/cartStore': { useCartStore: () => ({ cart, getCartSubtotal: Vue.ref(0) }) },
   '~/composables/loadCartRead': { cartReadCacheKey: () => 'cart-read-test', loadCartRead: async () => null },
   '~/components/global/empty-state-presets': { cartEmptyPreset: {}, cartErrorPreset: {} },
+  '~~/helpers/money-format': { formatMoney: (amount: unknown) => `${Number(amount ?? 0).toFixed(2)} €` },
+  '~~/types/order/currency': { STOREFRONT_CURRENCY: 'EUR' },
 };
 const useAsyncData = () => ({ pending: Vue.ref(false), error: Vue.ref(null), refresh: async () => {} });
 

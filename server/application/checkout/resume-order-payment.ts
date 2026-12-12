@@ -50,6 +50,7 @@ const checkPayableCheckout = async (input: {
       !order ||
       payment.orderId !== input.orderId ||
       payment.amountMinor !== order.grandTotalMinor ||
+      !order.currency ||
       payment.currency !== order.currency
     )
       return { kind: 'recovery-required' };
