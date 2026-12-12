@@ -9,7 +9,7 @@
 - img
 - text: Datasheet on file
 - img
-- text: /RoHS Qty Price \(ex VAT\) 1\+ \d+\.\d+ Lei 5\+ \d+\.\d+ Lei \d+\+ \d+\.\d+ Lei/
+- text: /RoHS Qty Price \(incl\. VAT\) 1\+ €\d+\.\d+ 5\+ €\d+\.\d+ \d+\+ €\d+\.\d+/
 - link "View More":
     - /url: /product/stm32f407vgt6
 - button "Decrease quantity" [disabled]:

@@ -15,13 +15,10 @@
           </div>
           <div class="text-sm leading-[1.43] font-semibold font-Inter" :class="[productDiscount ? 'text-red' : '']">
             <strong>
-              {{
-                currentConfigurationDiscountPrice
-                  ? formatMoney(currentConfigurationDiscountPrice, STOREFRONT_CURRENCY)
-                  : minPriceConfiguration?.price.toFixed(2) || '-'
-              }}
+              {{ currentPriceConfiguration ? formatMoney(currentConfigurationDiscountPrice, STOREFRONT_CURRENCY) : '-' }}
             </strong>
             {{ currentPriceConfiguration ? `(${currentPriceConfiguration.quantity}+)` : '-' }}
+            <span class="font-normal text-muted-foreground">incl. VAT</span>
           </div>
         </div>
       </NuxtLink>
