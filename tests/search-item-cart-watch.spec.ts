@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Vue from 'vue';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import ts from 'typescript';
+import { formatMoney } from '~~/helpers/money-format';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 
 // #821: each /search row resyncs from the cart by identity; the store always replaces the cart,
 // so a deep watcher only made every row traverse the whole cart on each write.
@@ -20,6 +22,8 @@ const modules: Record<string, unknown> = {
   '~/store/authStore': { useAuthStore: () => ({ getUserDetails: Vue.ref(null) }) },
   '~/store/cartStore': { useCartStore: () => ({ cart }) },
   '~~/helpers/product-datasheet': { getProductDatasheet: () => null, getProductDatasheetUrl: () => null },
+  '~~/helpers/money-format': { formatMoney },
+  '~~/types/order/currency': { STOREFRONT_CURRENCY },
   '~~/helpers/prices.helper': { addToCartHelper: vi.fn(), initializeQuantities, parseProductPriceConfiguration: () => ({}) },
   '~/composables/useCart': { useCart: () => ({ isProductAddInFlight: () => false }) },
 };

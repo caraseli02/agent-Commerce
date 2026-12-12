@@ -82,7 +82,7 @@
       <div class="w-full min-w-0">
         <div class="grid grid-cols-2 gap-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           <span>Qty</span>
-          <span class="text-right">Price (ex VAT)</span>
+          <span class="text-right">Price (incl. VAT)</span>
         </div>
         <div
           v-for="[qty, price] in bulkQuantities"
@@ -91,7 +91,7 @@
         >
           <span class="font-medium text-muted-foreground">{{ qty }}+</span>
           <span class="text-right font-semibold tabular-nums" :class="[productDiscount ? 'text-red-700' : 'text-foreground']">
-            {{ price.toFixed(2) }} Lei
+            {{ formatMoney(price, STOREFRONT_CURRENCY) }}
           </span>
         </div>
       </div>
@@ -139,6 +139,8 @@ import type { ProductActionObject } from '~~/types/cart';
 import { useAuthStore } from '~/store/authStore';
 import { useCartStore } from '~/store/cartStore';
 import { getProductDatasheet, getProductDatasheetUrl } from '~~/helpers/product-datasheet';
+import { formatMoney } from '~~/helpers/money-format';
+import { STOREFRONT_CURRENCY } from '~~/types/order/currency';
 import { addToCartHelper, initializeQuantities, parseProductPriceConfiguration } from '~~/helpers/prices.helper';
 import type { PriceConfigurationSettingsInterface, ProductInterface } from '~~/types/product';
 import { useCart } from '~/composables/useCart';
